@@ -1,0 +1,220 @@
+@pragma once
+book nilshell
+
+read nil.std.core
+read nilshell.types
+read nil.std.text.string_utils
+read nilshell.measure
+
+!!! Bytes into key presses.
+!!!
+!!! A terminal does not deliver keys. It delivers bytes, and the mapping is
+!!! neither one-to-one nor unambiguous:
+!!!
+!!!   * `a` is one byte. `é` is two. An emoji is four.
+!!!   * Up-arrow is three bytes, the first of which is Escape.
+!!!   * Escape itself is one byte -- the same byte -- and whether it is a key
+!!!     or the start of a sequence can only be decided by waiting to see if
+!!!     more arrives.
+!!!   * Ctrl-J and Return are both 0x0A on some terminals, and Return is 0x0D
+!!!     on others.
+!!!   * One read can carry several keys, or half of one.
+!!!
+!!! This decodes one key from a buffer and says how many bytes it took, so a
+!!! caller can drain a read without losing a key or inventing one. The Escape
+!!! ambiguity is reported rather than guessed: `KEY-PENDING` means the buffer
+!!! ends inside something that is not finished, and the decision about how long
+!!! to wait belongs to the session, which knows its own frame budget.
+
+!!! The buffer ends inside an unfinished sequence. Read again, append, and
+!!! decode once more; if nothing more arrives, the lone Escape was a key.
+public constant KEY-PENDING as text is "pending"
+!!! A character the person typed, in `glyph`.
+public constant KEY-CHARACTER as text is "character"
+
+!!! Build a key, so the three fields are never assembled by hand at a dozen
+!!! call sites.
+named-key receives name as text, used as number returns Key begin paragraph
+    give build nilshell.Key with name being name, glyph being "", used being used
+end paragraph
+
+!!! Ctrl with a letter, for a control byte in 1..26.
+!!!
+!!! Tab, Return and Escape are excluded by the caller before this is reached:
+!!! they are keys in their own right, and a program checking for "ctrl-i" when
+!!! the person pressed Tab is a program with a bug the person cannot see.
+control-letter-name receives code as number returns text begin paragraph
+    value letters is "abcdefghijklmnopqrstuvwxyz"
+    value letter-at is nil.std.text::substring with s being letters, start being (code minus 1), length being 1
+    give "ctrl-" plus letter-at
+end paragraph
+
+!!! The name for a CSI sequence's final byte and numeric parameter.
+!!!
+!!! Two spellings exist for most of these and both are in use: xterm sends
+!!! `[H` for Home, the linux console sends `[1~`, and a program that handles
+!!! one and not the other works on one terminal.
+csi-name receives final as text, parameter as number returns text begin paragraph
+    when final equals "A" then give "up" end when
+    when final equals "B" then give "down" end when
+    when final equals "C" then give "right" end when
+    when final equals "D" then give "left" end when
+    when final equals "H" then give "home" end when
+    when final equals "F" then give "end" end when
+    when final equals "Z" then give "shift-tab" end when
+    when final equals "~" then
+        when parameter equals 1 then give "home" end when
+        when parameter equals 2 then give "insert" end when
+        when parameter equals 3 then give "delete" end when
+        when parameter equals 4 then give "end" end when
+        when parameter equals 5 then give "page-up" end when
+        when parameter equals 6 then give "page-down" end when
+        give "unknown"
+    end when
+    give "unknown"
+end paragraph
+
+!!! The modifier prefix a terminal encodes as a second CSI parameter.
+!!!
+!!! 1 is no modifier, and the rest are a bit set offset by one: 2 is shift,
+!!! 3 is alt, 5 is control. Only the three singles are named; a combination
+!!! answers with the plain key rather than a name nobody will think to compare
+!!! against.
+modifier-prefix receives modifier as number returns text begin paragraph
+    when modifier equals 2 then give "shift-" end when
+    when modifier equals 3 then give "alt-" end when
+    when modifier equals 5 then give "ctrl-" end when
+    give ""
+end paragraph
+
+!!! Decode one key from `buffer` starting at `index`.
+public decode-key receives buffer as text, index as number returns Key begin paragraph
+    value bytes is nil.std.text::length with s being buffer
+    when index is at least bytes then
+        give named-key with name being KEY-PENDING, used being 0
+    end when
+
+    value lead is nil.std.text::byte_at with s being buffer, index being index
+
+    !!! Escape, and everything that begins with it.
+    when lead equals 0x1B then
+        value remaining is bytes minus index
+        when remaining equals 1 then
+            !!! Cannot be decided here. Either a lone Escape key or the first
+            !!! byte of a sequence still in flight.
+            give named-key with name being KEY-PENDING, used being 0
+        end when
+
+        value second is nil.std.text::byte_at with s being buffer, index being (index plus 1)
+
+        !!! SS3: the arrows in application cursor mode, which is what a
+        !!! terminal sends once a full-screen program has asked for it.
+        when second equals 0x4F then
+            when remaining is less than 3 then
+                give named-key with name being KEY-PENDING, used being 0
+            end when
+            value final-byte is nil.std.text::substring with s being buffer, start being (index plus 2), length being 1
+            value named is csi-name with final being final-byte, parameter being 0
+            give named-key with name being named, used being 3
+        end when
+
+        !!! CSI: everything else with a parameter list.
+        when second equals 0x5B then
+            variable scan as number is index plus 2
+            variable first-parameter as number is 0
+            variable second-parameter as number is 0
+            variable parameter-index as number is 0
+            variable have-final as boolean is false
+            variable final-byte as text is ""
+
+            repeat while scan is less than bytes and not have-final
+                value byte-value is nil.std.text::byte_at with s being buffer, index being scan
+                when byte-value is at least 0x30 and byte-value is at most 0x39 then
+                    when parameter-index equals 0 then
+                        set first-parameter to (first-parameter times 10) plus (byte-value minus 0x30)
+                    otherwise
+                        set second-parameter to (second-parameter times 10) plus (byte-value minus 0x30)
+                    end when
+                otherwise when byte-value equals 0x3B then
+                    set parameter-index to parameter-index plus 1
+                otherwise when byte-value is at least 0x40 and byte-value is at most 0x7E then
+                    set final-byte to nil.std.text::substring with s being buffer, start being scan, length being 1
+                    set have-final to true
+                otherwise
+                    !!! A byte that has no place in a CSI sequence. Report the
+                    !!! Escape as itself and let the rest decode as what it is,
+                    !!! rather than swallowing bytes looking for an end that is
+                    !!! not coming.
+                    give named-key with name being "escape", used being 1
+                end when
+                set scan to scan plus 1
+            end repeat
+
+            when not have-final then
+                give named-key with name being KEY-PENDING, used being 0
+            end when
+
+            value base is csi-name with final being final-byte, parameter being first-parameter
+            value prefix is modifier-prefix with modifier being second-parameter
+            give named-key with name being (prefix plus base), used being (scan minus index)
+        end when
+
+        !!! Escape then an ordinary byte: Alt, on every terminal that does not
+        !!! set the high bit instead.
+        value typed is nilshell::scalar-at with content being buffer, index being (index plus 1)
+        when typed.bytes-used is less than 1 then
+            give named-key with name being "escape", used being 1
+        end when
+        value held is nil.std.text::substring with s being buffer, start being (index plus 1), length being (typed.bytes-used)
+        give build nilshell.Key with
+            name being ("alt-" plus held),
+            glyph being held,
+            used being (1 plus (typed.bytes-used))
+    end when
+
+    !!! Return, in both of its spellings. A terminal in raw mode sends 0x0D;
+    !!! one whose input is a pipe sends 0x0A. Both mean the person is done.
+    when lead equals 0x0D or lead equals 0x0A then
+        give named-key with name being "enter", used being 1
+    end when
+    when lead equals 0x09 then
+        give named-key with name being "tab", used being 1
+    end when
+    !!! Both spellings of Backspace, for the same reason.
+    when lead equals 0x7F or lead equals 0x08 then
+        give named-key with name being "backspace", used being 1
+    end when
+    when lead equals 0x00 then
+        give named-key with name being "ctrl-space", used being 1
+    end when
+    when lead is at least 0x01 and lead is at most 0x1A then
+        give named-key with name being (control-letter-name with code being lead), used being 1
+    end when
+    when lead is at least 0x1C and lead is at most 0x1F then
+        give named-key with name being "control", used being 1
+    end when
+
+    !!! An ordinary character, however many bytes it takes.
+    value typed is nilshell::scalar-at with content being buffer, index being index
+    when typed.bytes-used is less than 1 then
+        give named-key with name being KEY-PENDING, used being 0
+    end when
+    value held is nil.std.text::substring with s being buffer, start being index, length being (typed.bytes-used)
+    give build nilshell.Key with
+        name being KEY-CHARACTER,
+        glyph being held,
+        used being (typed.bytes-used)
+end paragraph
+
+!!! Whether a key is an ordinary typed character rather than a named key.
+public is-character receives pressed as Key returns boolean begin paragraph
+    give pressed.name equals KEY-CHARACTER
+end paragraph
+
+!!! Whether a key is the interrupt, under either name a terminal gives it.
+!!!
+!!! A session that took the interrupt as a key rather than as a signal has to
+!!! check for this, and has to mean it: nothing else will stop the program.
+public is-interrupt receives pressed as Key returns boolean begin paragraph
+    give pressed.name equals "ctrl-c"
+end paragraph

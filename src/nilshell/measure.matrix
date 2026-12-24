@@ -1,0 +1,307 @@
+@pragma once
+book nilshell
+
+read nil.std.core
+read nilshell.types
+read nil.std.text.string_utils
+
+!!! How wide a piece of text is, in terminal cells.
+!!!
+!!! This is the first thing a terminal framework needs and the thing most of
+!!! them get wrong. nil.std.text measures bytes. A terminal measures cells. The
+!!! three ways those disagree all show up in ordinary text:
+!!!
+!!!   * A letter outside ASCII is two to four bytes and one cell.
+!!!   * A Chinese, Japanese or Korean character, and most emoji, are one
+!!!     scalar and TWO cells.
+!!!   * A combining mark is a scalar and NO cells; it draws on the character
+!!!     before it.
+!!!
+!!! Every border, every centred title and every truncated line is wrong by the
+!!! difference, and the error is cumulative: one emoji in a status line pushes
+!!! the frame's right border one cell past the window, where the terminal wraps
+!!! it and the next row starts in the wrong place.
+!!!
+!!! What is here is a scalar decoder and a range table. The table is the
+!!! published East Asian Wide and Fullwidth ranges plus the combining ranges,
+!!! not the whole of Unicode -- see docs/platform-support.md for exactly what
+!!! it does and does not cover, and why a grapheme is still not what this
+!!! counts.
+
+!!! Whether a code point takes two cells.
+!!!
+!!! The published East Asian Wide (W) and Fullwidth (F) ranges, which is what a
+!!! terminal emulator uses for this decision. Emoji in the pictographic blocks
+!!! are included because every terminal in common use draws them double-width,
+!!! whatever their formal property says.
+public is-wide receives code-point as number returns boolean begin paragraph
+    when code-point is less than 0x1100 then
+        give false
+    end when
+
+    !!! Hangul Jamo initial consonants.
+    when code-point is at least 0x1100 and code-point is at most 0x115F then give true end when
+    !!! Watch and hourglass, which terminals widen alone among this block.
+    when code-point equals 0x231A or code-point equals 0x231B then give true end when
+    when code-point equals 0x2329 or code-point equals 0x232A then give true end when
+    when code-point is at least 0x23E9 and code-point is at most 0x23EC then give true end when
+    when code-point equals 0x23F0 or code-point equals 0x23F3 then give true end when
+    when code-point is at least 0x25FD and code-point is at most 0x25FE then give true end when
+    when code-point is at least 0x2614 and code-point is at most 0x2615 then give true end when
+    when code-point is at least 0x2648 and code-point is at most 0x2653 then give true end when
+    when code-point equals 0x267F or code-point equals 0x2693 then give true end when
+    when code-point equals 0x26A1 then give true end when
+    when code-point is at least 0x26AA and code-point is at most 0x26AB then give true end when
+    when code-point is at least 0x26BD and code-point is at most 0x26BE then give true end when
+    when code-point is at least 0x26C4 and code-point is at most 0x26C5 then give true end when
+    when code-point equals 0x26CE or code-point equals 0x26D4 then give true end when
+    when code-point equals 0x26EA then give true end when
+    when code-point is at least 0x26F2 and code-point is at most 0x26F3 then give true end when
+    when code-point equals 0x26F5 or code-point equals 0x26FA or code-point equals 0x26FD then give true end when
+    when code-point equals 0x2705 then give true end when
+    when code-point is at least 0x270A and code-point is at most 0x270B then give true end when
+    when code-point equals 0x2728 or code-point equals 0x274C or code-point equals 0x274E then give true end when
+    when code-point is at least 0x2753 and code-point is at most 0x2755 then give true end when
+    when code-point equals 0x2757 then give true end when
+    when code-point is at least 0x2795 and code-point is at most 0x2797 then give true end when
+    when code-point equals 0x27B0 or code-point equals 0x27BF then give true end when
+    when code-point is at least 0x2B1B and code-point is at most 0x2B1C then give true end when
+    when code-point equals 0x2B50 or code-point equals 0x2B55 then give true end when
+
+    !!! CJK, Yi, Hangul syllables, and the compatibility and fullwidth forms.
+    when code-point is at least 0x2E80 and code-point is at most 0x303E then give true end when
+    when code-point is at least 0x3041 and code-point is at most 0x33FF then give true end when
+    when code-point is at least 0x3400 and code-point is at most 0x4DBF then give true end when
+    when code-point is at least 0x4E00 and code-point is at most 0x9FFF then give true end when
+    when code-point is at least 0xA000 and code-point is at most 0xA4CF then give true end when
+    when code-point is at least 0xA960 and code-point is at most 0xA97F then give true end when
+    when code-point is at least 0xAC00 and code-point is at most 0xD7A3 then give true end when
+    when code-point is at least 0xF900 and code-point is at most 0xFAFF then give true end when
+    when code-point is at least 0xFE10 and code-point is at most 0xFE19 then give true end when
+    when code-point is at least 0xFE30 and code-point is at most 0xFE6F then give true end when
+    when code-point is at least 0xFF00 and code-point is at most 0xFF60 then give true end when
+    when code-point is at least 0xFFE0 and code-point is at most 0xFFE6 then give true end when
+
+    !!! Emoji and the supplementary ideographic planes.
+    when code-point is at least 0x16FE0 and code-point is at most 0x16FFF then give true end when
+    when code-point is at least 0x17000 and code-point is at most 0x18AFF then give true end when
+    when code-point is at least 0x1B000 and code-point is at most 0x1B2FF then give true end when
+    when code-point is at least 0x1F004 and code-point is at most 0x1F004 then give true end when
+    when code-point equals 0x1F0CF then give true end when
+    when code-point is at least 0x1F18E and code-point is at most 0x1F18E then give true end when
+    when code-point is at least 0x1F191 and code-point is at most 0x1F19A then give true end when
+    when code-point is at least 0x1F200 and code-point is at most 0x1F320 then give true end when
+    when code-point is at least 0x1F32D and code-point is at most 0x1F335 then give true end when
+    when code-point is at least 0x1F337 and code-point is at most 0x1F37C then give true end when
+    when code-point is at least 0x1F37E and code-point is at most 0x1F393 then give true end when
+    when code-point is at least 0x1F3A0 and code-point is at most 0x1F3CA then give true end when
+    when code-point is at least 0x1F3CF and code-point is at most 0x1F3D3 then give true end when
+    when code-point is at least 0x1F3E0 and code-point is at most 0x1F3F0 then give true end when
+    when code-point is at least 0x1F400 and code-point is at most 0x1F43E then give true end when
+    when code-point is at least 0x1F440 and code-point is at most 0x1F4FC then give true end when
+    when code-point is at least 0x1F4FF and code-point is at most 0x1F53D then give true end when
+    when code-point is at least 0x1F54B and code-point is at most 0x1F54E then give true end when
+    when code-point is at least 0x1F550 and code-point is at most 0x1F567 then give true end when
+    when code-point is at least 0x1F5FB and code-point is at most 0x1F64F then give true end when
+    when code-point is at least 0x1F680 and code-point is at most 0x1F6C5 then give true end when
+    when code-point is at least 0x1F900 and code-point is at most 0x1F9FF then give true end when
+    when code-point is at least 0x1FA70 and code-point is at most 0x1FAFF then give true end when
+    when code-point is at least 0x20000 and code-point is at most 0x3FFFD then give true end when
+
+    give false
+end paragraph
+
+!!! Whether a code point draws on the character before it rather than beside it.
+!!!
+!!! A terminal gives these no cell of their own. Counting them as one is how an
+!!! accented word ends up pushing a border out, and it is the error that looks
+!!! like a font problem rather than a measurement problem.
+public is-combining receives code-point as number returns boolean begin paragraph
+    when code-point is less than 0x0300 then
+        give false
+    end when
+    when code-point is at least 0x0300 and code-point is at most 0x036F then give true end when
+    when code-point is at least 0x0483 and code-point is at most 0x0489 then give true end when
+    when code-point is at least 0x0591 and code-point is at most 0x05BD then give true end when
+    when code-point is at least 0x0610 and code-point is at most 0x061A then give true end when
+    when code-point is at least 0x064B and code-point is at most 0x065F then give true end when
+    when code-point is at least 0x0670 and code-point is at most 0x0670 then give true end when
+    when code-point is at least 0x06D6 and code-point is at most 0x06DC then give true end when
+    when code-point is at least 0x0900 and code-point is at most 0x0903 then give true end when
+    when code-point is at least 0x093A and code-point is at most 0x093C then give true end when
+    when code-point is at least 0x0941 and code-point is at most 0x0948 then give true end when
+    when code-point is at least 0x0E31 and code-point is at most 0x0E31 then give true end when
+    when code-point is at least 0x0E34 and code-point is at most 0x0E3A then give true end when
+    when code-point is at least 0x1AB0 and code-point is at most 0x1AFF then give true end when
+    when code-point is at least 0x1DC0 and code-point is at most 0x1DFF then give true end when
+    when code-point is at least 0x20D0 and code-point is at most 0x20F0 then give true end when
+    when code-point is at least 0xFE00 and code-point is at most 0xFE0F then give true end when
+    when code-point is at least 0xFE20 and code-point is at most 0xFE2F then give true end when
+    !!! The zero-width joiner, which holds an emoji sequence together.
+    when code-point equals 0x200B or code-point equals 0x200C or code-point equals 0x200D then give true end when
+    give false
+end paragraph
+
+!!! Read one scalar out of text at a byte index.
+!!!
+!!! UTF-8 by hand, because nil.std.text measures and slices by byte and its one
+!!! scalar conversion raises on a partial sequence in a way no `attempt` can
+!!! catch. A malformed byte is reported as one byte of one cell rather than a
+!!! fault, so a frame built from text of unknown provenance is wrong in one
+!!! cell instead of stopping.
+public scalar-at receives content as text, index as number returns Scalar begin paragraph
+    value width is nil.std.text::length with s being content
+    when index is at least width then
+        give build nilshell.Scalar with code-point being 0, bytes-used being 0, cells being 0
+    end when
+
+    value lead is nil.std.text::byte_at with s being content, index being index
+    variable needed as number is 1
+    variable code as number is lead
+
+    when lead is less than 0x80 then
+        set needed to 1
+        set code to lead
+    otherwise when lead is at least 0xC2 and lead is at most 0xDF then
+        set needed to 2
+        set code to lead bitwise and 0x1F
+    otherwise when lead is at least 0xE0 and lead is at most 0xEF then
+        set needed to 3
+        set code to lead bitwise and 0x0F
+    otherwise when lead is at least 0xF0 and lead is at most 0xF4 then
+        set needed to 4
+        set code to lead bitwise and 0x07
+    otherwise
+        !!! A continuation byte or an invalid lead. One byte, one cell, no
+        !!! guessing.
+        give build nilshell.Scalar with code-point being lead, bytes-used being 1, cells being 1
+    end when
+
+    when index plus needed is greater than width then
+        !!! Truncated sequence: the text ends mid-character.
+        give build nilshell.Scalar with code-point being lead, bytes-used being 1, cells being 1
+    end when
+
+    variable following as number is 1
+    repeat while following is less than needed
+        value byte-value is nil.std.text::byte_at with s being content, index being (index plus following)
+        when byte-value is less than 0x80 or byte-value is greater than 0xBF then
+            give build nilshell.Scalar with code-point being lead, bytes-used being 1, cells being 1
+        end when
+        set code to (code shifted left by 6) bitwise or (byte-value bitwise and 0x3F)
+        set following to following plus 1
+    end repeat
+
+    variable cells as number is 1
+    when is-combining with code-point being code then
+        set cells to 0
+    otherwise when is-wide with code-point being code then
+        set cells to 2
+    end when
+
+    give build nilshell.Scalar with code-point being code, bytes-used being needed, cells being cells
+end paragraph
+
+!!! How many cells a piece of text occupies.
+!!!
+!!! This, not `length`, is what every layout decision in this framework asks.
+public display-width receives content as text returns number begin paragraph
+    value bytes is nil.std.text::length with s being content
+    variable index as number is 0
+    variable total as number is 0
+    repeat while index is less than bytes
+        value measured-scalar is scalar-at with content being content, index being index
+        when measured-scalar.bytes-used is less than 1 then
+            give total
+        end when
+        set total to total plus (measured-scalar.cells)
+        set index to index plus (measured-scalar.bytes-used)
+    end repeat
+    give total
+end paragraph
+
+!!! The text that fits in a number of cells, cut on a character boundary.
+!!!
+!!! Never cuts a scalar in half, and never cuts between a character and a
+!!! combining mark that belongs to it. A two-cell character with one cell left
+!!! is dropped rather than half-drawn -- a terminal shown half of one draws a
+!!! replacement box and loses the column anyway.
+public truncate-to receives content as text, cells as number returns text begin paragraph
+    when cells is at most 0 then
+        give ""
+    end when
+    value bytes is nil.std.text::length with s being content
+    variable index as number is 0
+    variable used as number is 0
+    repeat while index is less than bytes
+        value measured-scalar is scalar-at with content being content, index being index
+        when measured-scalar.bytes-used is less than 1 then
+            give content
+        end when
+        when used plus (measured-scalar.cells) is greater than cells then
+            give nil.std.text::substring with s being content, start being 0, length being index
+        end when
+        set used to used plus (measured-scalar.cells)
+        set index to index plus (measured-scalar.bytes-used)
+    end repeat
+    give content
+end paragraph
+
+!!! The text, cut to fit and marked where it was cut.
+!!!
+!!! The ellipsis is a cell of the budget, not an addition to it, so the result
+!!! never exceeds what was asked for. Text that already fits is returned
+!!! untouched and unmarked -- a mark on text that was not shortened is a lie
+!!! about the content.
+public elide-to receives content as text, cells as number returns text begin paragraph
+    value measured is display-width with content being content
+    when measured is at most cells then
+        give content
+    end when
+    when cells is at most 1 then
+        give truncate-to with content being content, cells being cells
+    end when
+    value kept is truncate-to with content being content, cells being (cells minus 1)
+    give kept plus "…"
+end paragraph
+
+!!! The text padded with spaces to a number of cells.
+!!!
+!!! Text wider than the budget is cut, so the answer is exactly `cells` wide
+!!! whatever went in. That is what a frame row needs: a field that sometimes
+!!! overflows its column is a frame whose borders move.
+public pad-to receives content as text, cells as number returns text begin paragraph
+    value kept is elide-to with content being content, cells being cells
+    value measured is display-width with content being kept
+    variable padded as text is kept
+    variable added as number is measured
+    repeat while added is less than cells
+        set padded to padded plus " "
+        set added to added plus 1
+    end repeat
+    give padded
+end paragraph
+
+!!! The text with spaces before it, so it ends at the given width.
+public pad-start-to receives content as text, cells as number returns text begin paragraph
+    value kept is elide-to with content being content, cells being cells
+    value measured is display-width with content being kept
+    variable padded as text is ""
+    variable added as number is measured
+    repeat while added is less than cells
+        set padded to padded plus " "
+        set added to added plus 1
+    end repeat
+    give padded plus kept
+end paragraph
+
+!!! A run of one glyph.
+public repeated receives glyph as text, count as number returns text begin paragraph
+    variable built as text is ""
+    variable made as number is 0
+    repeat while made is less than count
+        set built to built plus glyph
+        set made to made plus 1
+    end repeat
+    give built
+end paragraph

@@ -1,0 +1,255 @@
+@pragma once
+book nilshell
+
+read nil.std.core
+read nilshell.types
+read nil.std.text.string_utils
+read nilshell.measure
+read nilshell.theme
+read nilshell.surface
+
+!!! The drawing vocabulary: everything above `place`.
+!!!
+!!! Deliberately small, and the smallness is the design. A terminal has one
+!!! unit -- a cell with a character in it -- and a vocabulary that pretends
+!!! otherwise produces surfaces that look like a worse version of a desktop. So
+!!! there are no shadows, no rounded fills, no gradients and no nesting
+!!! containers: there is text, a rule, a frame, a reading, and alignment.
+!!!
+!!! Every paragraph here is `place` and arithmetic. Adding one is cheap, which
+!!! is exactly why the bar for adding one should be an argument about the
+!!! visual language rather than about what would be convenient to call.
+
+!!! A run of one glyph across a width.
+public fill receives drawn as Frame, row-index as number, column as number,
+        width as number, glyph as text, role as number returns nothing begin paragraph
+    value run is nilshell::repeated with glyph being glyph, count being width
+    evaluate nilshell::place with drawn being drawn, row-index being row-index,
+        column being column, content being run, role being role
+end paragraph
+
+!!! A horizontal rule.
+!!!
+!!! The light box-drawing character, not a row of dashes. A terminal draws it
+!!! as a continuous line and a dash as a dotted one, and a dotted rule reads as
+!!! a placeholder for a real one.
+public rule receives drawn as Frame, row-index as number, column as number,
+        width as number, role as number returns nothing begin paragraph
+    evaluate fill with drawn being drawn, row-index being row-index, column being column,
+        width being width, glyph being "─", role being role
+end paragraph
+
+!!! Text placed so that it ends at the right edge of a span.
+public place-right receives drawn as Frame, row-index as number, column as number,
+        width as number, content as text, role as number returns nothing begin paragraph
+    value shown is nilshell::elide-to with content being content, cells being width
+    value measured is nilshell::display-width with content being shown
+    evaluate nilshell::place with drawn being drawn, row-index being row-index,
+        column being (column plus width minus measured), content being shown, role being role
+end paragraph
+
+!!! Text centred in a span.
+!!!
+!!! An odd remainder goes to the left, so a title in a frame one cell wider
+!!! than its content sits against the left edge of the gap rather than
+!!! drifting right. Consistency matters more than which side it picks: a
+!!! centred thing that moves by a cell when the window resizes by one reads as
+!!! a jitter.
+public place-centre receives drawn as Frame, row-index as number, column as number,
+        width as number, content as text, role as number returns nothing begin paragraph
+    value shown is nilshell::elide-to with content being content, cells being width
+    value measured is nilshell::display-width with content being shown
+    value offset is (width minus measured) over 2
+    evaluate nilshell::place with drawn being drawn, row-index being row-index,
+        column being (column plus offset), content being shown, role being role
+end paragraph
+
+!!! A frame around a region, drawn with light box characters.
+!!!
+!!! Corners are the rounded forms where a terminal has them. The frame is drawn
+!!! and nothing inside it is touched, so a caller can draw into the region
+!!! before or after without ordering mattering.
+public frame-region receives drawn as Frame, row-index as number, column as number,
+        width as number, height as number, role as number returns nothing begin paragraph
+    when width is less than 2 or height is less than 2 then
+        give nothing
+    end when
+
+    value inner is width minus 2
+    value last-row is row-index plus height minus 1
+
+    evaluate nilshell::place with drawn being drawn, row-index being row-index,
+        column being column, content being "╭", role being role
+    evaluate fill with drawn being drawn, row-index being row-index, column being (column plus 1),
+        width being inner, glyph being "─", role being role
+    evaluate nilshell::place with drawn being drawn, row-index being row-index,
+        column being (column plus width minus 1), content being "╮", role being role
+
+    variable side as number is row-index plus 1
+    repeat while side is less than last-row
+        evaluate nilshell::place with drawn being drawn, row-index being side,
+            column being column, content being "│", role being role
+        evaluate nilshell::place with drawn being drawn, row-index being side,
+            column being (column plus width minus 1), content being "│", role being role
+        set side to side plus 1
+    end repeat
+
+    evaluate nilshell::place with drawn being drawn, row-index being last-row,
+        column being column, content being "╰", role being role
+    evaluate fill with drawn being drawn, row-index being last-row, column being (column plus 1),
+        width being inner, glyph being "─", role being role
+    evaluate nilshell::place with drawn being drawn, row-index being last-row,
+        column being (column plus width minus 1), content being "╯", role being role
+end paragraph
+
+!!! A framed region with a title set into its top edge.
+!!!
+!!! The title interrupts the rule rather than sitting above it, which is the
+!!! one piece of ornament in this vocabulary that earns its place: it ties the
+!!! label to the region unambiguously when several regions are stacked.
+public panel receives drawn as Frame, row-index as number, column as number,
+        width as number, height as number, title as text,
+        edge-role as number, title-role as number returns nothing begin paragraph
+    evaluate frame-region with drawn being drawn, row-index being row-index, column being column,
+        width being width, height being height, role being edge-role
+
+    value room is width minus 6
+    when room is at least 3 then
+        value shown is nilshell::elide-to with content being title, cells being room
+        evaluate nilshell::place with drawn being drawn, row-index being row-index,
+            column being (column plus 2), content being (" " plus shown plus " "), role being title-role
+    end when
+end paragraph
+
+!!! A reading, as a proportion of a width.
+!!!
+!!! In thousandths, not a fraction and not a percentage: integer arithmetic all
+!!! the way through, so a bar never disagrees with the number printed beside
+!!! it because one of them rounded and the other truncated.
+!!!
+!!! The partial cell at the leading edge is drawn with an eighth-block, which
+!!! is the difference between a bar that moves smoothly and one that jumps a
+!!! whole cell at a time. On a terminal without the blocks the whole bar is
+!!! still readable, because the track and fill are different characters as well
+!!! as different roles.
+public bar receives drawn as Frame, row-index as number, column as number,
+        width as number, filled-thousandths as number,
+        track-role as number, fill-role as number returns nothing begin paragraph
+    when width is less than 1 then
+        give nothing
+    end when
+
+    variable measure-of as number is filled-thousandths
+    when measure-of is less than 0 then
+        set measure-of to 0
+    end when
+    when measure-of is greater than 1000 then
+        set measure-of to 1000
+    end when
+
+    evaluate fill with drawn being drawn, row-index being row-index, column being column,
+        width being width, glyph being "─", role being track-role
+
+    value eighths is (measure-of times width times 8) over 1000
+    value whole is eighths over 8
+    value part is eighths remainder 8
+
+    when whole is greater than 0 then
+        evaluate fill with drawn being drawn, row-index being row-index, column being column,
+            width being whole, glyph being "━", role being fill-role
+    end when
+
+    when part is greater than 0 and whole is less than width then
+        value partials is ["", "╴", "╴", "╴", "━", "━", "━", "━"]
+        value glyph is partials at part
+        evaluate nilshell::place with drawn being drawn, row-index being row-index,
+            column being (column plus whole), content being glyph, role being fill-role
+    end when
+end paragraph
+
+!!! A row of text with a label on the left and a value on the right.
+!!!
+!!! The shape a status line and a settings list are both made of, and worth
+!!! having once: the label and the value are placed from opposite edges, so the
+!!! value stays against the right edge whatever the label does and neither ever
+!!! overlaps the other.
+public label-row receives drawn as Frame, row-index as number, column as number,
+        width as number, label as text, stated as text,
+        label-role as number, value-role as number returns nothing begin paragraph
+    value stated-width is nilshell::display-width with content being stated
+    value room is width minus stated-width minus 1
+    when room is at least 1 then
+        value shown is nilshell::elide-to with content being label, cells being room
+        evaluate nilshell::place with drawn being drawn, row-index being row-index,
+            column being column, content being shown, role being label-role
+    end when
+    evaluate place-right with drawn being drawn, row-index being row-index, column being column,
+        width being width, content being stated, role being value-role
+end paragraph
+
+!!! Text wrapped to a width, placed as a block of rows.
+!!!
+!!! Breaks on spaces where it can and mid-word where it cannot, because a word
+!!! longer than the column is a URL or a path and dropping it is worse than
+!!! breaking it. Answers the number of rows used, so a caller can place what
+!!! comes next.
+public place-wrapped receives drawn as Frame, row-index as number, column as number,
+        width as number, height as number, content as text, role as number returns number begin paragraph
+    when width is less than 1 or height is less than 1 then
+        give 0
+    end when
+
+    value bytes is nil.std.text::length with s being content
+    variable index as number is 0
+    variable used-rows as number is 0
+
+    repeat while index is less than bytes and used-rows is less than height
+        !!! How much of the remainder fits on this row, measured in cells.
+        variable scan as number is index
+        variable cells-used as number is 0
+        variable last-space as number is 0 minus 1
+
+        repeat while scan is less than bytes
+            value glyph is nilshell::scalar-at with content being content, index being scan
+            when glyph.bytes-used is less than 1 then
+                set scan to bytes
+            end when
+            when glyph.bytes-used is at least 1 and glyph.code-point equals 32 then
+                set last-space to scan
+            end when
+            when glyph.bytes-used is at least 1 and cells-used plus (glyph.cells) is greater than width then
+                set scan to bytes plus 1
+            end when
+            when glyph.bytes-used is at least 1 and scan is less than bytes then
+                set cells-used to cells-used plus (glyph.cells)
+                set scan to scan plus (glyph.bytes-used)
+            end when
+        end repeat
+
+        variable cut as number is when scan is greater than bytes give (bytes minus 1) otherwise give scan end when
+        when scan is greater than bytes and last-space is greater than index then
+            !!! A space to break on, so the row ends at a word.
+            set cut to last-space
+        end when
+        when scan is at most bytes then
+            set cut to scan
+        end when
+
+        value piece is nil.std.text::substring with s being content, start being index, length being (cut minus index)
+        evaluate nilshell::place with drawn being drawn, row-index being (row-index plus used-rows),
+            column being column, content being piece, role being role
+
+        set used-rows to used-rows plus 1
+        set index to cut
+        !!! Step over the space that was broken on, so it does not open the
+        !!! next row.
+        when index is less than bytes then
+            value following is nilshell::scalar-at with content being content, index being index
+            when following.code-point equals 32 then
+                set index to index plus (following.bytes-used)
+            end when
+        end when
+    end repeat
+
+    give used-rows
+end paragraph

@@ -1,0 +1,151 @@
+@pragma once
+book nilshell
+
+read nil.std.core
+read nilshell.types
+read nil.std.text.string_utils
+read nilshell.measure
+
+!!! Motion: what a surface does between frames.
+!!!
+!!! Every paragraph here is a function of elapsed milliseconds, and that is the
+!!! whole argument of this file. The obvious way to animate a terminal is to
+!!! advance a counter per frame, and it is wrong in a way that only shows up on
+!!! a loaded machine: when frames arrive late, counter-driven motion slows
+!!! down, so the spinner that says "still working" visibly stops working
+!!! exactly when the machine is busiest. Time-driven motion drops frames
+!!! instead, which is what the eye expects of something moving behind a
+!!! shutter.
+!!!
+!!! The second rule is that nothing here is in the business of being pretty on
+!!! its own. A spinner is four frames or ten; what makes an interface feel
+!!! alive is that the motion is continuous across a redraw, which is a property
+!!! of the diff in `surface`, not of the glyphs here.
+
+!!! Thousandths, because everything in this framework measures in them: a
+!!! proportion is an integer in 0..1000 and no part of a layout is ever a
+!!! floating-point number that two parts of the code round differently.
+public constant WHOLE as number is 1000
+
+!!! Where a repeating cycle has got to, in thousandths.
+!!!
+!!! The one primitive the rest are built from. A period of 0 answers 0 rather
+!!! than dividing by it.
+public cycle receives elapsed-ms as number, period-ms as number returns number begin paragraph
+    when period-ms is at most 0 then
+        give 0
+    end when
+    value into-cycle is elapsed-ms remainder period-ms
+    give (into-cycle times WHOLE) over period-ms
+end paragraph
+
+!!! A cycle that goes out and comes back, in thousandths.
+!!!
+!!! For anything that should not jump at the seam. A brightness that ramps up
+!!! and snaps back reads as a fault; one that breathes reads as waiting.
+public breathe receives elapsed-ms as number, period-ms as number returns number begin paragraph
+    value position is cycle with elapsed-ms being elapsed-ms, period-ms being period-ms
+    when position is at most 500 then
+        give position times 2
+    end when
+    give (WHOLE minus position) times 2
+end paragraph
+
+!!! Ease a proportion so it starts and ends slowly.
+!!!
+!!! Smoothstep, in integers. A movement at a constant speed looks mechanical
+!!! because nothing physical starts at full speed; this is the cheapest
+!!! correction that makes a transition read as a movement rather than a jump.
+public eased receives progress as number returns number begin paragraph
+    variable clamped as number is progress
+    when clamped is less than 0 then
+        set clamped to 0
+    end when
+    when clamped is greater than WHOLE then
+        set clamped to WHOLE
+    end when
+    !!! 3t² − 2t³, with the division held to the end so the integer result
+    !!! keeps its precision.
+    value squared is (clamped times clamped) over WHOLE
+    value cubed is (squared times clamped) over WHOLE
+    give (3 times squared) minus (2 times cubed)
+end paragraph
+
+!!! Interpolate between two whole numbers by an eased proportion.
+public between receives start-at as number, finish-at as number, progress as number returns number begin paragraph
+    value smooth is eased with progress being progress
+    give start-at plus (((finish-at minus start-at) times smooth) over WHOLE)
+end paragraph
+
+!!! The spinner frame for a moment in time.
+!!!
+!!! Braille, because it is the only set of glyphs that gives a terminal
+!!! sub-character motion: the dots move within one cell, so the spinner turns
+!!! rather than flickering between unrelated shapes. Ten frames at 80
+!!! milliseconds is the rate at which it reads as continuous rotation and not
+!!! as a strobe.
+public spinner receives elapsed-ms as number returns text begin paragraph
+    value frames is ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+    value step is (elapsed-ms over 80) remainder 10
+    give frames at step
+end paragraph
+
+!!! A slower spinner for something that is waiting rather than working.
+!!!
+!!! The distinction is worth drawing on screen. A fast spinner says the program
+!!! is doing something; a slow one says it is waiting for someone else, and a
+!!! person reading the difference knows whether to wait or to intervene.
+public waiting-mark receives elapsed-ms as number returns text begin paragraph
+    value frames is ["◜", "◝", "◞", "◟"]
+    value step is (elapsed-ms over 220) remainder 4
+    give frames at step
+end paragraph
+
+!!! A bar of blocks whose heights move as a wave.
+!!!
+!!! For the one place a decorative animation earns its cost: the moment a
+!!! program is working and has nothing yet to report. It is honest about
+!!! saying nothing, which a progress bar at an invented percentage is not.
+public wave receives elapsed-ms as number, width as number returns text begin paragraph
+    value heights is [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇"]
+    variable built as text is ""
+    variable column as number is 0
+    repeat while column is less than width
+        !!! Each column is the same cycle, offset, so the crest travels.
+        value offset is column times 90
+        value position is breathe with elapsed-ms being (elapsed-ms plus offset), period-ms being 1400
+        value step is (position times 7) over WHOLE
+        set built to built plus (heights at step)
+        set column to column plus 1
+    end repeat
+    give built
+end paragraph
+
+!!! Text revealed a character at a time.
+!!!
+!!! Typed-out text is an effect that wears out fast, so this exists for one
+!!! purpose: a line that appears on screen as the program commits to it reads
+!!! as the program's own voice, where the same line appearing whole reads as
+!!! something that was already there. Use it on a first line and not on a
+!!! hundred.
+!!!
+!!! Cuts on a character boundary, so a multi-byte character is never half
+!!! revealed.
+public revealed receives content as text, progress as number returns text begin paragraph
+    value total is nilshell::display-width with content being content
+    value shown is (total times (eased with progress being progress)) over WHOLE
+    give nilshell::truncate-to with content being content, cells being shown
+end paragraph
+
+!!! A caret that blinks on the terminal's own rhythm.
+!!!
+!!! For a drawn text field. A real cursor is better where one will do -- see
+!!! `place-cursor` -- and this is for the case where several fields are on
+!!! screen and only one of them is live.
+public caret receives elapsed-ms as number returns text begin paragraph
+    value position is cycle with elapsed-ms being elapsed-ms, period-ms being 1060
+    when position is less than 500 then
+        give "▏"
+    end when
+    give " "
+end paragraph

@@ -1,0 +1,87 @@
+!!! Everything in this framework that is a function of its arguments.
+!!!
+!!! Measurement, key decoding and motion have no terminal in them, so they are
+!!! checked headless and exactly. The surface itself needs a real
+!!! pseudo-terminal and is checked in surface.matrix.
+!!!
+!!! Driven by tests/run_tests.py against tests/pure.expected.
+
+book nilshell.tests.pure
+
+read nil.std.core
+read nil.std.text.string_utils
+read nilshell.types
+read nilshell.measure
+read nilshell.keys
+read nilshell.motion
+
+report-width receives label as text, content as text returns nothing begin paragraph
+    say formatted "{label}: {nilshell::display-width with content being content}"
+end paragraph
+
+report-key receives label as text, buffer as text returns nothing begin paragraph
+    value pressed is nilshell::decode-key with buffer being buffer, index being 0
+    say formatted "{label}: {pressed.name} [{pressed.glyph}] {pressed.used}"
+end paragraph
+
+main returns number begin paragraph
+    !!! Cells, not bytes. Each of these is a different disagreement between
+    !!! the two, and each one moves a border if it is got wrong.
+    evaluate report-width with label being "ascii", content being "hello"
+    evaluate report-width with label being "two-byte-one-cell", content being "café"
+    evaluate report-width with label being "wide", content being "日本語"
+    evaluate report-width with label being "emoji", content being "⚡"
+    evaluate report-width with label being "mixed", content being "ab日x"
+    evaluate report-width with label being "combining", content being "e" plus (nil.std.text::from_byte with code being 0xCC) plus (nil.std.text::from_byte with code being 0x81)
+    evaluate report-width with label being "empty", content being ""
+
+    !!! A two-cell character is dropped rather than half drawn, and an ellipsis
+    !!! comes out of the budget rather than being added to it.
+    say formatted "truncate-wide: [{nilshell::truncate-to with content being "日本語", cells being 3}]"
+    say formatted "truncate-exact: [{nilshell::truncate-to with content being "日本語", cells being 4}]"
+    say formatted "elide: [{nilshell::elide-to with content being "abcdefgh", cells being 5}]"
+    say formatted "elide-fits: [{nilshell::elide-to with content being "abc", cells being 5}]"
+    say formatted "pad: [{nilshell::pad-to with content being "日本", cells being 8}]"
+    say formatted "pad-over: [{nilshell::pad-to with content being "abcdefgh", cells being 4}]"
+    say formatted "pad-start: [{nilshell::pad-start-to with content being "9", cells being 4}]"
+
+    !!! Keys. The arrow cases are the ones that matter: three bytes for one
+    !!! press, and a first byte that is also a key on its own.
+    evaluate report-key with label being "letter", buffer being "a"
+    evaluate report-key with label being "accented", buffer being "é"
+    evaluate report-key with label being "enter-cr", buffer being (nil.std.text::from_byte with code being 13)
+    evaluate report-key with label being "enter-lf", buffer being (nil.std.text::from_byte with code being 10)
+    evaluate report-key with label being "tab", buffer being (nil.std.text::from_byte with code being 9)
+    evaluate report-key with label being "backspace", buffer being (nil.std.text::from_byte with code being 127)
+    evaluate report-key with label being "interrupt", buffer being (nil.std.text::from_byte with code being 3)
+    evaluate report-key with label being "lone-escape", buffer being escape
+    evaluate report-key with label being "up", buffer being (escape plus "[A")
+    evaluate report-key with label being "up-application", buffer being (escape plus "OA")
+    evaluate report-key with label being "page-up", buffer being (escape plus "[5~")
+    evaluate report-key with label being "delete", buffer being (escape plus "[3~")
+    evaluate report-key with label being "ctrl-up", buffer being (escape plus "[1;5A")
+    evaluate report-key with label being "alt-x", buffer being (escape plus "x")
+    evaluate report-key with label being "partial", buffer being (escape plus "[")
+    evaluate report-key with label being "two-keys", buffer being ("ab")
+
+    !!! Motion, in thousandths, from the clock and nothing else.
+    say formatted "cycle-start: {nilshell::cycle with elapsed-ms being 0, period-ms being 1000}"
+    say formatted "cycle-half: {nilshell::cycle with elapsed-ms being 500, period-ms being 1000}"
+    say formatted "cycle-wrap: {nilshell::cycle with elapsed-ms being 1500, period-ms being 1000}"
+    say formatted "cycle-zero-period: {nilshell::cycle with elapsed-ms being 500, period-ms being 0}"
+    say formatted "breathe-start: {nilshell::breathe with elapsed-ms being 0, period-ms being 1000}"
+    say formatted "breathe-peak: {nilshell::breathe with elapsed-ms being 500, period-ms being 1000}"
+    say formatted "breathe-back: {nilshell::breathe with elapsed-ms being 750, period-ms being 1000}"
+    say formatted "eased-ends: {nilshell::eased with progress being 0} {nilshell::eased with progress being 1000}"
+    say formatted "eased-middle: {nilshell::eased with progress being 500}"
+    say formatted "eased-clamped: {nilshell::eased with progress being 2000}"
+    say formatted "between: {nilshell::between with start-at being 0, finish-at being 100, progress being 500}"
+    say formatted "spinner: {nilshell::spinner with elapsed-ms being 0}{nilshell::spinner with elapsed-ms being 80}{nilshell::spinner with elapsed-ms being 800}"
+    say formatted "waiting: {nilshell::waiting-mark with elapsed-ms being 0}{nilshell::waiting-mark with elapsed-ms being 220}"
+    say formatted "wave: [{nilshell::wave with elapsed-ms being 0, width being 6}]"
+    say formatted "revealed: [{nilshell::revealed with content being "abcdefgh", progress being 500}]"
+    say formatted "revealed-whole: [{nilshell::revealed with content being "abcdefgh", progress being 1000}]"
+    say formatted "caret: [{nilshell::caret with elapsed-ms being 0}{nilshell::caret with elapsed-ms being 600}]"
+
+    give 0
+end paragraph

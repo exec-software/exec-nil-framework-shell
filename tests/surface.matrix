@@ -1,0 +1,117 @@
+!!! The surface, on a real terminal.
+!!!
+!!! What this asserts cannot be asserted anywhere else: that a frame reaches a
+!!! terminal, that publishing the same frame again writes nothing, and that the
+!!! terminal is given back. tests/run_tests.py drives it on a pseudo-terminal
+!!! of a known size and compares the screen it produced against
+!!! tests/surface.expected, which is the drawn frame and not a transcript.
+!!!
+!!! The diff counts are the load-bearing numbers. If an unchanged frame wrote
+!!! rows, the whole model in SHELL-0001 is not doing what it claims to.
+
+book nilshell.tests.surface
+
+read nil.std.core
+read nil.std.io.console
+read nil.std.io.terminal
+read nil.std.text.string_utils
+read nilshell.types
+read nilshell.measure
+read nilshell.theme
+read nilshell.sequences
+read nilshell.keys
+read nilshell.surface
+read nilshell.draw
+read nilshell.motion
+
+!!! One fixed frame. No clock in it: a test that animates cannot assert what is
+!!! on screen.
+compose receives drawn as Frame returns nothing begin paragraph
+    value width is drawn.columns
+
+    evaluate nilshell::place with drawn being drawn, row-index being 0, column being 2,
+        content being "nil-shell", role being nilshell::ROLE-ACCENT
+    evaluate nilshell::place-right with drawn being drawn, row-index being 0, column being 2,
+        width being (width minus 4), content being "surface", role being nilshell::ROLE-QUIET
+    evaluate nilshell::rule with drawn being drawn, row-index being 1, column being 2,
+        width being (width minus 4), role being nilshell::ROLE-EDGE
+
+    !!! A wide character and a combining mark, to prove the cells either side
+    !!! of them are where they should be.
+    evaluate nilshell::place with drawn being drawn, row-index being 2, column being 2,
+        content being "[日本]", role being nilshell::ROLE-PLAIN
+    evaluate nilshell::place with drawn being drawn, row-index being 2, column being 10,
+        content being "end", role being nilshell::ROLE-PLAIN
+
+    evaluate nilshell::panel with drawn being drawn, row-index being 3, column being 2,
+        width being (width minus 4), height being 4, title being "panel",
+        edge-role being nilshell::ROLE-EDGE, title-role being nilshell::ROLE-STRONG
+    evaluate nilshell::place-wrapped with drawn being drawn, row-index being 4, column being 4,
+        width being (width minus 8), height being 2,
+        content being ("wrapped text long enough that it has to break across two rows "
+            plus "to fit inside the panel it was placed in, which is the case worth testing"),
+        role being nilshell::ROLE-PLAIN
+
+    evaluate nilshell::bar with drawn being drawn, row-index being 7, column being 2,
+        width being 20, filled-thousandths being 500,
+        track-role being nilshell::ROLE-EDGE, fill-role being nilshell::ROLE-SUCCESS
+    evaluate nilshell::bar with drawn being drawn, row-index being 8, column being 2,
+        width being 20, filled-thousandths being 1000,
+        track-role being nilshell::ROLE-EDGE, fill-role being nilshell::ROLE-SUCCESS
+    evaluate nilshell::bar with drawn being drawn, row-index being 9, column being 2,
+        width being 20, filled-thousandths being 0,
+        track-role being nilshell::ROLE-EDGE, fill-role being nilshell::ROLE-SUCCESS
+
+    evaluate nilshell::label-row with drawn being drawn, row-index being 10, column being 2,
+        width being (width minus 4), label being "label", stated being "value",
+        label-role being nilshell::ROLE-QUIET, value-role being nilshell::ROLE-PLAIN
+
+    evaluate nilshell::place-centre with drawn being drawn, row-index being 11, column being 2,
+        width being (width minus 4), content being "centred", role being nilshell::ROLE-PLAIN
+
+    !!! Placed past the right edge on purpose. It must be cut, not wrapped: a
+    !!! wrapped row would push every row below it down by one and the expected
+    !!! screen would not match at all.
+    evaluate nilshell::place with drawn being drawn, row-index being 12, column being (width minus 4),
+        content being "overflowing", role being nilshell::ROLE-PLAIN
+end paragraph
+
+main returns number begin paragraph
+    consider nilshell::open-surface with
+            interrupt-mode being nil.std.io::TERMINAL-INTERRUPT-SIGNALS-THE-PROCESS
+        when Result.Error holding why then begin block
+            say formatted "surface refused: {why}"
+            give 1
+        end block
+        when Result.Ok holding screen then begin block
+            variable first-cost as number is 0
+            variable second-cost as number is 0
+
+            value drawn is nilshell::begin-frame with screen being screen
+            evaluate compose with drawn being drawn
+            consider nilshell::publish with screen being screen, drawn being drawn
+                when Result.Ok holding written then set first-cost to written
+                otherwise evaluate 0
+            end consider
+
+            !!! The same frame again. Nothing changed, so nothing may be
+            !!! written -- this is the claim the whole design rests on.
+            value repeated is nilshell::begin-frame with screen being screen
+            evaluate compose with drawn being repeated
+            consider nilshell::publish with screen being screen, drawn being repeated
+                when Result.Ok holding written then set second-cost to written
+                otherwise evaluate 0
+            end consider
+
+            evaluate nilshell::close-surface with screen being screen
+
+            !!! Reported after the terminal is back, so these lines land in the
+            !!! person's scrollback rather than on the frame.
+            say formatted "first publish wrote {first-cost} rows"
+            say formatted "second publish wrote {second-cost} rows"
+            say formatted "frames {screen.frames}"
+            give 0
+        end block
+        otherwise give 1
+    end consider
+end paragraph

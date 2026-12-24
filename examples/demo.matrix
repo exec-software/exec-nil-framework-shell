@@ -1,0 +1,182 @@
+!!! Everything nil-shell does, in one screen.
+!!!
+!!! Run it in a terminal. It draws a frame, animates it from the clock, reports
+!!! the keys it is given, and gives the terminal back on the way out. The
+!!! window can be resized while it runs.
+!!!
+!!!     nilcompiler -I <nilstd> -o demo <src/nilshell/*.matrix> examples/demo.matrix
+!!!     ./demo
+!!!
+!!! Press q or Escape to leave.
+
+book demo
+
+read nil.std.core
+read nil.std.core.option
+read nil.std.io.console
+read nil.std.io.terminal
+read nil.std.text.string_utils
+read nilshell.types
+read nilshell.measure
+read nilshell.theme
+read nilshell.sequences
+read nilshell.keys
+read nilshell.surface
+read nilshell.draw
+read nilshell.motion
+
+!!! What the demo is showing, held between frames.
+!!!
+!!! A frame is composed from this and the clock, and from nothing else. That is
+!!! the property worth copying into a real program: a frame that is a pure
+!!! function of state and time is a frame that cannot be subtly wrong because
+!!! two redraws disagreed about what was already on screen.
+public DemoState begin record
+    field last-key as text
+    field keys-seen as number
+    field progress as number
+    field leaving as boolean
+end record
+
+compose receives screen as Surface, drawn as Frame, showing as DemoState returns nothing begin paragraph
+    value elapsed is nilshell::elapsed-ms with screen being screen
+    value width is drawn.columns
+    value height is drawn.rows
+
+    !!! A title that writes itself in, once, over the first second.
+    value name is "Antimatter · Particle"
+    value written is nilshell::revealed with content being name,
+        progress being (when elapsed is at least 900 give 1000 otherwise give (elapsed times 1000) over 900 end when)
+    evaluate nilshell::place with drawn being drawn, row-index being 1, column being 2,
+        content being written, role being nilshell::ROLE-ACCENT
+
+    evaluate nilshell::place-right with drawn being drawn, row-index being 1, column being 2,
+        width being (width minus 4), content being (formatted "{width} by {height}"),
+        role being nilshell::ROLE-QUIET
+
+    evaluate nilshell::rule with drawn being drawn, row-index being 2, column being 2,
+        width being (width minus 4), role being nilshell::ROLE-EDGE
+
+    !!! A spinner and a wave: working, and waiting.
+    evaluate nilshell::place with drawn being drawn, row-index being 4, column being 2,
+        content being (nilshell::spinner with elapsed-ms being elapsed), role being nilshell::ROLE-ACCENT
+    evaluate nilshell::place with drawn being drawn, row-index being 4, column being 4,
+        content being "working", role being nilshell::ROLE-PLAIN
+
+    evaluate nilshell::place with drawn being drawn, row-index being 5, column being 2,
+        content being (nilshell::waiting-mark with elapsed-ms being elapsed), role being nilshell::ROLE-QUIET
+    evaluate nilshell::place with drawn being drawn, row-index being 5, column being 4,
+        content being "waiting on a model", role being nilshell::ROLE-QUIET
+
+    evaluate nilshell::place with drawn being drawn, row-index being 6, column being 2,
+        content being (nilshell::wave with elapsed-ms being elapsed, width being 12),
+        role being nilshell::ROLE-ACCENT
+
+    !!! A reading, moving on the eighth-cell.
+    evaluate nilshell::label-row with drawn being drawn, row-index being 8, column being 2,
+        width being (width minus 4), label being "context used",
+        stated being (formatted "{showing.progress} of 1000"),
+        label-role being nilshell::ROLE-QUIET, value-role being nilshell::ROLE-PLAIN
+    evaluate nilshell::bar with drawn being drawn, row-index being 9, column being 2,
+        width being (width minus 4), filled-thousandths being (showing.progress),
+        track-role being nilshell::ROLE-EDGE, fill-role being nilshell::ROLE-SUCCESS
+
+    !!! A panel, with text wrapped inside it.
+    value panel-top is 11
+    value panel-height is when height is at least 20 give 7 otherwise give 5 end when
+    evaluate nilshell::panel with drawn being drawn, row-index being panel-top, column being 2,
+        width being (width minus 4), height being panel-height, title being "what this is",
+        edge-role being nilshell::ROLE-EDGE, title-role being nilshell::ROLE-STRONG
+    evaluate nilshell::place-wrapped with drawn being drawn, row-index being (panel-top plus 1),
+        column being 4, width being (width minus 8), height being (panel-height minus 2),
+        content being ("A frame is composed from scratch every tick and published as a diff, "
+            plus "so a still frame costs nothing and a changed row costs one row. "
+            plus "Resize the window: it is measured every frame."),
+        role being nilshell::ROLE-PLAIN
+
+    !!! The keys, as they arrive.
+    value key-row is panel-top plus panel-height plus 1
+    when key-row is less than (height minus 2) then
+        evaluate nilshell::label-row with drawn being drawn, row-index being key-row, column being 2,
+            width being (width minus 4), label being "last key",
+            stated being (showing.last-key),
+            label-role being nilshell::ROLE-QUIET, value-role being nilshell::ROLE-INPUT
+        evaluate nilshell::label-row with drawn being drawn, row-index being (key-row plus 1), column being 2,
+            width being (width minus 4), label being "keys seen",
+            stated being (formatted "{showing.keys-seen}"),
+            label-role being nilshell::ROLE-QUIET, value-role being nilshell::ROLE-PLAIN
+    end when
+
+    !!! The way out, always on screen. A full-screen program that does not say
+    !!! how to leave is a program somebody closes the terminal to escape.
+    evaluate nilshell::place-centre with drawn being drawn, row-index being (height minus 2),
+        column being 2, width being (width minus 4),
+        content being "q or Escape to leave  ·  any key to count",
+        role being nilshell::ROLE-QUIET
+end paragraph
+
+run receives screen as Surface returns number begin paragraph
+    value showing is build demo.DemoState with
+        last-key being "none yet", keys-seen being 0, progress being 0, leaving being false
+
+    repeat forever
+        value drawn is nilshell::begin-frame with screen being screen
+        evaluate compose with screen being screen, drawn being drawn, showing being showing
+        evaluate nilshell::publish with screen being screen, drawn being drawn
+
+        !!! The frame budget is also the input wait. One call both paces the
+        !!! animation and answers the keyboard, so a key is never waiting for a
+        !!! frame nor a frame for a key.
+        consider nilshell::next-key with screen being screen, budget-ms being 40
+            when Result.Error holding why then begin block
+                evaluate nil.std.io::write with s being ""
+                give 1
+            end block
+            when Result.Ok holding maybe-key then begin block
+                consider maybe-key
+                    when Option.Some holding pressed then begin block
+                        set showing.keys-seen to (showing.keys-seen) plus 1
+                        set showing.last-key to (when nilshell::is-character with pressed being pressed
+                            give (formatted "{pressed.glyph}") otherwise give (pressed.name) end when)
+                        when pressed.name equals "escape" then
+                            set showing.leaving to true
+                        end when
+                        when pressed.name equals "ctrl-c" then
+                            set showing.leaving to true
+                        end when
+                        when pressed.glyph equals "q" then
+                            set showing.leaving to true
+                        end when
+                    end block
+                    otherwise evaluate 0
+                end consider
+            end block
+            otherwise evaluate 0
+        end consider
+
+        !!! The reading moves on its own, to show motion that is not tied to
+        !!! input.
+        set showing.progress to (nilshell::breathe with
+            elapsed-ms being (nilshell::elapsed-ms with screen being screen), period-ms being 6000)
+
+        when showing.leaving then
+            give 0
+        end when
+    end repeat
+end paragraph
+
+main returns number begin paragraph
+    consider nilshell::open-surface with
+            interrupt-mode being nil.std.io::TERMINAL-INTERRUPT-ARRIVES-AS-A-KEY
+        when Result.Error holding why then begin block
+            say formatted "demo: {why}"
+            give 1
+        end block
+        when Result.Ok holding screen then begin block
+            value code is run with screen being screen
+            evaluate nilshell::close-surface with screen being screen
+            give code
+        end block
+        otherwise give 1
+    end consider
+end paragraph

@@ -1,0 +1,418 @@
+@pragma once
+book nilshell
+
+read nil.std.core
+read nilshell.types
+read nil.std.core.option
+read nil.std.io.console
+read nil.std.io.terminal
+read nil.std.text.string_utils
+read nil.std.datetime.std_time
+read nilshell.measure
+read nilshell.theme
+read nilshell.sequences
+read nilshell.keys
+
+!!! The surface: a program's claim on a terminal, and the frames it publishes
+!!! to one.
+!!!
+!!! The whole of this file exists to make one thing true -- that a program can
+!!! describe what the screen should look like, from scratch, every frame, and
+!!! have the terminal show it without flicker. Describing a screen from scratch
+!!! is the only way to write drawing code that stays correct: the alternative
+!!! is remembering what is already there and emitting the difference by hand,
+!!! which every program gets wrong the moment two parts of it draw to the same
+!!! row.
+!!!
+!!! So a frame is a complete description, and publishing it is a diff. The
+!!! frame is composed in memory, rendered to the bytes a terminal would need,
+!!! compared row by row against what was last published, and only the rows that
+!!! differ are written -- in a single write, so a frame cannot be seen
+!!! half-applied. A still frame costs nothing. A frame that changed one row
+!!! costs one row. Neither costs a flicker, because nothing is ever cleared
+!!! before being redrawn.
+!!!
+!!! Three things follow from that and are worth knowing before reading on:
+!!!
+!!!   * The window is measured every frame, not cached. A resize is noticed on
+!!!     the next frame and the whole surface redraws, because nothing else can
+!!!     be trusted after the terminal has reflowed.
+!!!   * A frame is sized to the window at the moment it opened. Placing outside
+!!!     it is ignored rather than wrapped: a terminal that wraps shifts every
+!!!     row below the overflow, so one long line would corrupt the whole drawn.
+!!!   * A surface is not opened on something that is not a terminal. It refuses,
+!!!     and the refusal is the useful behaviour -- a program whose output is
+!!!     redirected should print lines, not cursor movements.
+
+!!! An empty row of a given width. Every cell a space, which is what "nothing
+!!! here" looks like on a screen that is being drawn rather than scrolled.
+blank-row receives width as number returns Row begin paragraph
+    variable cells as array of text is []
+    variable roles as array of number is []
+    variable made as number is 0
+    repeat while made is less than width
+        append " " to cells
+        append nilshell::ROLE-PLAIN to roles
+        set made to made plus 1
+    end repeat
+    give build nilshell.Row with cells being cells, roles being roles, touched being false
+end paragraph
+
+!!! Take the terminal.
+!!!
+!!! In order: refuse unless output is a terminal, measure, take raw mode, enter
+!!! the alternate screen, hide the cursor. The order matters on the way out
+!!! too -- see close-surface, which reverses it exactly.
+!!!
+!!! `interrupt-mode` is one of nil.std.io's TERMINAL_INTERRUPT_ constants. A
+!!! program that takes the interrupt as a key owes the person another way out
+!!! and this cannot check that it has one.
+public open-surface receives interrupt-mode as number returns Result of Surface, text begin paragraph
+    consider nil.std.io::is-output-terminal with nothing
+        when Result.Error holding why then give Result.Error holding why
+        when Result.Ok holding flag then begin block
+            when flag equals 0 then
+                give Result.Error holding "nilshell: output is not a terminal, so there is nothing to draw on"
+            end when
+        end block
+        otherwise give Result.Error holding "nilshell: cannot tell whether output is a terminal"
+    end consider
+
+    variable width as number is 0
+    consider nil.std.io::terminal-columns with nothing
+        when Result.Error holding why then give Result.Error holding why
+        when Result.Ok holding measured then set width to measured
+        otherwise give Result.Error holding "nilshell: cannot measure the window"
+    end consider
+
+    variable height as number is 0
+    consider nil.std.io::terminal-rows with nothing
+        when Result.Error holding why then give Result.Error holding why
+        when Result.Ok holding measured then set height to measured
+        otherwise give Result.Error holding "nilshell: cannot measure the window"
+    end consider
+
+    consider nil.std.io::begin_raw with interrupt_mode being interrupt-mode
+        when Result.Error holding why then give Result.Error holding why
+        otherwise evaluate 0
+    end consider
+
+    !!! One write, so a terminal never sits in the alternate screen with a
+    !!! visible cursor and no frame in it.
+    evaluate nil.std.io::write with s being ((nilshell::enter-alternate-screen with nothing)
+        plus (nilshell::hide-cursor with nothing)
+        plus (nilshell::clear-screen with nothing))
+
+    variable published as array of text is []
+    variable made as number is 0
+    repeat while made is less than height
+        append "" to published
+        set made to made plus 1
+    end repeat
+
+    give Result.Ok holding (build nilshell.Surface with
+        columns being width,
+        rows being height,
+        styling being (nilshell::default-theme with nothing),
+        published being published,
+        opened-at being (nil.std.datetime::monotonic_milliseconds with nothing),
+        frames being 0,
+        interrupt-mode being interrupt-mode)
+end paragraph
+
+!!! Give the terminal back, exactly reversing open-screen.
+!!!
+!!! Called on every path out, including the failing ones. nil.std.io restores
+!!! raw mode at exit even if this is never reached, but it cannot put the
+!!! person's screen back: that is this.
+public close-surface receives screen as Surface returns Result of number, text begin paragraph
+    evaluate nil.std.io::write with s being (nilshell::restore-terminal with nothing)
+    evaluate nil.std.io::flush with nothing
+    give nil.std.io::end_raw with nothing
+end paragraph
+
+!!! Open a frame for this tick.
+!!!
+!!! Measures the window first. A resize clears what the surface believes is on
+!!! screen, so the next publish writes every row: after a terminal reflows its
+!!! buffer, the previous frame's contents are wherever the terminal decided to
+!!! put them, which is not something to compute a diff against.
+public begin-frame receives screen as Surface returns Frame begin paragraph
+    variable width as number is screen.columns
+    variable height as number is screen.rows
+
+    consider nil.std.io::terminal-columns with nothing
+        when Result.Ok holding measured then set width to measured
+        otherwise evaluate 0
+    end consider
+    consider nil.std.io::terminal-rows with nothing
+        when Result.Ok holding measured then set height to measured
+        otherwise evaluate 0
+    end consider
+
+    when width does not equal screen.columns or height does not equal screen.rows then
+        set screen.columns to width
+        set screen.rows to height
+        variable fresh as array of text is []
+        variable made as number is 0
+        repeat while made is less than height
+            append "" to fresh
+            set made to made plus 1
+        end repeat
+        set screen.published to fresh
+        !!! The terminal has reflowed. Clearing is the one time it is right:
+        !!! there is no previous frame to preserve, and the old contents are
+        !!! not where they were.
+        evaluate nil.std.io::write with s being (nilshell::clear-screen with nothing)
+    end when
+
+    variable lines as array of Row is []
+    variable made-rows as number is 0
+    repeat while made-rows is less than height
+        append (blank-row with width being width) to lines
+        set made-rows to made-rows plus 1
+    end repeat
+
+    give build nilshell.Frame with
+        columns being width,
+        rows being height,
+        lines being lines,
+        cursor-row being 0,
+        cursor-column being 0,
+        cursor-shown being false
+end paragraph
+
+!!! Put text on a frame at a row and column, in a role.
+!!!
+!!! Returns the column just past what was written, so a caller composing a row
+!!! from several pieces does not have to measure each one itself.
+!!!
+!!! Anything outside the frame is dropped, not wrapped. A terminal that wraps
+!!! pushes every row below the overflow down by one, so a single long line
+!!! would misplace the whole frame; dropping loses the tail of one string
+!!! instead. Text that starts inside and runs past the edge is cut on a
+!!! character boundary.
+public place receives drawn as Frame, row-index as number, column as number,
+        content as text, role as number returns number begin paragraph
+    when row-index is less than 0 or row-index is at least drawn.rows then
+        give column
+    end when
+    when column is at least drawn.columns then
+        give column
+    end when
+
+    value line as Row is (drawn.lines) at row-index
+    set line.touched to true
+
+    variable at-column as number is column
+    value bytes is nil.std.text::length with s being content
+    variable index as number is 0
+
+    repeat while index is less than bytes
+        value glyph is nilshell::scalar-at with content being content, index being index
+        when glyph.bytes-used is less than 1 then
+            give at-column
+        end when
+        value characters is nil.std.text::substring with s being content,
+            start being index, length being (glyph.bytes-used)
+
+        !!! A combining mark joins the cell before it rather than taking one of
+        !!! its own. Appending keeps the pair together through the diff, which
+        !!! compares rendered bytes.
+        when glyph.cells equals 0 and at-column is greater than 0 and at-column is at most drawn.columns then
+            value previous is line.cells at (at-column minus 1)
+            set line.cells at (at-column minus 1) to (previous plus characters)
+        end when
+
+        !!! Would cross the right edge. Stop on the character boundary rather
+        !!! than drawing half of a two-cell character, which a terminal renders
+        !!! as a replacement box and a lost column.
+        when glyph.cells is at least 1 and at-column plus (glyph.cells) is greater than drawn.columns then
+            give at-column
+        end when
+
+        when glyph.cells is at least 1 and at-column is at least 0 then
+            set line.cells at at-column to characters
+            set line.roles at at-column to role
+            !!! The second cell of a wide character belongs to it and must
+            !!! render as nothing: the terminal has already moved the cursor
+            !!! past it.
+            when glyph.cells equals 2 then
+                set line.cells at (at-column plus 1) to ""
+                set line.roles at (at-column plus 1) to role
+            end when
+            set at-column to at-column plus (glyph.cells)
+        end when
+
+        set index to index plus (glyph.bytes-used)
+    end repeat
+
+    give at-column
+end paragraph
+
+!!! Ask for the cursor to be shown at a position after this frame is published.
+!!!
+!!! For a text field, and for nothing else. A terminal's own cursor is the only
+!!! thing on screen the person's eye is already trained to find, and a drawn
+!!! imitation of one in the wrong place is worse than none.
+public place-cursor receives drawn as Frame, row-index as number, column as number returns nothing begin paragraph
+    set drawn.cursor-row to row-index
+    set drawn.cursor-column to column
+    set drawn.cursor-shown to true
+end paragraph
+
+!!! Render one row to the bytes a terminal needs for it.
+!!!
+!!! Consecutive cells in the same role become one run with one colour change,
+!!! which is most of why a frame is a few hundred bytes rather than a few
+!!! thousand. Trailing plain spaces are dropped in favour of clearing to the
+!!! end of the line: shorter, and it also erases whatever a previous longer
+!!! frame left there.
+render-row receives screen as Surface, line as Row, width as number returns text begin paragraph
+    variable last-written as number is 0 minus 1
+    variable column as number is 0
+    repeat while column is less than width
+        value glyph is line.cells at column
+        value role is line.roles at column
+        value is-blank is glyph equals " " and role equals nilshell::ROLE-PLAIN
+        when not is-blank then
+            set last-written to column
+        end when
+        set column to column plus 1
+    end repeat
+
+    when last-written is less than 0 then
+        give ""
+    end when
+
+    variable built as text is ""
+    variable current-role as number is 0 minus 1
+    variable scan as number is 0
+    repeat while scan is at most last-written
+        value glyph is line.cells at scan
+        value role is line.roles at scan
+        value shown is nil.std.text::length with s being glyph
+        when shown is greater than 0 then
+            when role does not equal current-role then
+                !!! Leave the previous role before entering the next, so a
+                !!! theme whose sequences are not independent -- bold then
+                !!! colour -- cannot accumulate across a row.
+                when current-role is at least 0 then
+                    set built to built plus (screen.styling).leaves
+                end when
+                set built to built plus (nilshell::role-enter with styling being (screen.styling), role being role)
+                set current-role to role
+            end when
+            set built to built plus glyph
+        end when
+        set scan to scan plus 1
+    end repeat
+
+    when current-role is at least 0 then
+        set built to built plus (screen.styling).leaves
+    end when
+    give built
+end paragraph
+
+!!! Publish a frame: write the rows that changed, and only those.
+!!!
+!!! One write for the whole drawn. A frame written in several writes can be
+!!! seen partly applied, and on a slow terminal that reads as tearing -- the
+!!! thing this whole design exists to avoid.
+public publish receives screen as Surface, drawn as Frame returns Result of number, text begin paragraph
+    variable output as text is ""
+    variable written as number is 0
+    variable row-index as number is 0
+
+    value height is when drawn.rows is at most screen.rows give drawn.rows otherwise give screen.rows end when
+
+    repeat while row-index is less than height
+        value line as Row is (drawn.lines) at row-index
+        value rendered is render-row with screen being screen, line being line, width being (drawn.columns)
+        value previous is screen.published at row-index
+        when rendered does not equal previous then
+            set output to output plus (nilshell::move-to with row-index being row-index, column-index being 0)
+                plus (nilshell::clear-to-line-end with nothing) plus rendered
+            set screen.published at row-index to rendered
+            set written to written plus 1
+        end when
+        set row-index to row-index plus 1
+    end repeat
+
+    when drawn.cursor-shown then
+        set output to output plus (nilshell::move-to with row-index being (drawn.cursor-row), column-index being (drawn.cursor-column))
+            plus (nilshell::show-cursor with nothing)
+    end when
+
+    !!! Park the cursor out of the way of the content. A hidden cursor still
+    !!! moves, and a terminal that ignores the hide request leaves it wherever
+    !!! the last row ended.
+    when drawn.cursor-shown equals false and written is greater than 0 then
+        set output to output plus (nilshell::move-to with row-index being (height minus 1), column-index being 0)
+    end when
+
+    when (nil.std.text::length with s being output) is greater than 0 then
+        evaluate nil.std.io::write with s being output
+        evaluate nil.std.io::flush with nothing
+    end when
+
+    set screen.frames to screen.frames plus 1
+    give Result.Ok holding written
+end paragraph
+
+!!! Wait for the next key, up to a budget, and decode it.
+!!!
+!!! This is where the Escape ambiguity is settled, and it is settled by
+!!! waiting: a lone Escape byte is followed by a short second wait, and if
+!!! nothing arrives it was the key. The wait is 30 milliseconds, which is
+!!! shorter than a person can notice and longer than the gap between the bytes
+!!! of one sequence on any connection worth drawing over. A program that needs
+!!! a different answer should read nil.std.io directly rather than have this
+!!! guess differently.
+!!!
+!!! `Option.None` means nothing was typed within the budget, which is the
+!!! normal answer in a frame loop and not a failure.
+public next-key receives screen as Surface, budget-ms as number returns Result of Option of Key, text begin paragraph
+    variable buffer as text is ""
+
+    consider nil.std.io::read_available with timeout_ms being budget-ms
+        when Result.Error holding why then give Result.Error holding why
+        when Result.Ok holding typed then set buffer to typed
+        otherwise give Result.Error holding "nilshell: the terminal gave no answer"
+    end consider
+
+    value have is nil.std.text::length with s being buffer
+    when have equals 0 then
+        give Result.Ok holding Option.None
+    end when
+
+    variable pressed is nilshell::decode-key with buffer being buffer, index being 0
+    when pressed.name equals nilshell::KEY-PENDING then
+        !!! Unfinished. One short wait for the rest of it.
+        consider nil.std.io::read_available with timeout_ms being 30
+            when Result.Ok holding rest then set buffer to buffer plus rest
+            otherwise evaluate 0
+        end consider
+        set pressed to nilshell::decode-key with buffer being buffer, index being 0
+        when pressed.name equals nilshell::KEY-PENDING then
+            !!! Still unfinished, so the Escape was a key and whatever follows
+            !!! it is a key too. Reported as Escape; the remaining bytes are
+            !!! dropped, which loses at most the tail of a sequence a terminal
+            !!! sent in pieces slower than a person types.
+            give Result.Ok holding (Option.Some holding
+                (build nilshell.Key with name being "escape", glyph being "", used being 1))
+        end when
+    end when
+
+    give Result.Ok holding (Option.Some holding pressed)
+end paragraph
+
+!!! Milliseconds since the surface opened.
+!!!
+!!! Animation is a function of this and not of a frame count: a frame that
+!!! arrives late should show where the motion has got to, not where it would
+!!! have been if every frame had been on time. On a loaded machine the second
+!!! kind of animation slows down, which is the one thing it must not do.
+public elapsed-ms receives screen as Surface returns number begin paragraph
+    give (nil.std.datetime::monotonic_milliseconds with nothing) minus (screen.opened-at)
+end paragraph

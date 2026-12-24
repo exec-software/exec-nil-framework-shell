@@ -1,0 +1,13 @@
+  nil-shell                                                          surface
+  ──────────────────────────────────────────────────────────────────────────
+  [日本]  end
+  ╭─ panel ────────────────────────────────────────────────────────────────╮
+  │ wrapped text long enough that it has to break across two rows to fit   │
+  │ inside the panel it was placed in, which is the case worth testing     │
+  ╰────────────────────────────────────────────────────────────────────────╯
+  ━━━━━━━━━━──────────
+  ━━━━━━━━━━━━━━━━━━━━
+  ────────────────────
+  label                                                                value
+                                   centred
+                                                                          over

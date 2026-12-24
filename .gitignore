@@ -1,0 +1,11 @@
+# Build output. Nothing here is checked in: a bundled program is rebuilt from
+# source and the artifact is reproducible.
+build/
+*.nil
+*.o
+*.so
+*.a
+demo
+
+# Crash dumps from the NIL toolchain.
+*.nycrash

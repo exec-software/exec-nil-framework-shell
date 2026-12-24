@@ -1,0 +1,92 @@
+@pragma once
+book nilshell
+
+read nil.std.core
+
+!!! Every record this framework hands out, on one page.
+!!!
+!!! Not an organising preference: a parameter cannot share a name with a type
+!!! declared on the same page, so `receives surface as Surface` is only
+!!! spellable where `Surface` was declared elsewhere. Keeping the records
+!!! together is what lets every paragraph in the framework name its parameters
+!!! after what they are. (nil-display's `types.matrix` exists for the same
+!!! reason.)
+
+!!! One decoded scalar, and how many bytes it took.
+!!!
+!!! `cells` is the width the terminal will give it: 0 for a combining mark, 2
+!!! for a wide character, 1 for everything else. A malformed byte decodes as
+!!! one byte of one cell rather than faulting, so a frame built from text of
+!!! unknown provenance is wrong in one cell instead of stopping.
+public Scalar begin record
+    field code-point as number
+    field bytes-used as number
+    field cells as number
+end record
+
+!!! A theme is the SGR introducer for each role, in role order.
+!!!
+!!! Held as the escape sequences themselves rather than as colour values,
+!!! because the frame writer concatenates them and never interprets them. A
+!!! theme that wants a role to be invisible gives it the empty sequence; one
+!!! that wants it underlined says so, and nothing above here is affected
+!!! either way.
+public Theme begin record
+    field name as text
+    field colour-depth as number
+    field enters as array of text
+    field leaves as text
+end record
+
+!!! One key press.
+!!!
+!!! `name` is what to compare against. `glyph` carries the characters for an
+!!! ordinary typed character and is empty for a named key. `used` is how many
+!!! bytes of the buffer the key consumed, and is 0 when the buffer ends inside
+!!! an unfinished sequence.
+public Key begin record
+    field name as text
+    field glyph as text
+    field used as number
+end record
+
+!!! One row of a frame.
+!!!
+!!! Two parallel arrays rather than an array of cell records: a frame rewrites
+!!! every cell of every row it touches, and this is the representation that
+!!! does not allocate a record per cell to do it.
+!!!
+!!! A cell holds the characters that occupy it. The empty text is the
+!!! continuation of a two-cell character in the cell before, and renders as
+!!! nothing -- the terminal has already advanced the cursor past it.
+public Row begin record
+    field cells as array of text
+    field roles as array of number
+    field touched as boolean
+end record
+
+!!! A complete description of what the screen should look like.
+public Frame begin record
+    field columns as number
+    field rows as number
+    field lines as array of Row
+    field cursor-row as number
+    field cursor-column as number
+    field cursor-shown as boolean
+end record
+
+!!! A program's claim on a terminal.
+!!!
+!!! `published` is what was last written, per row, as the exact bytes. The diff
+!!! compares against it; a row whose rendering is unchanged is not written at
+!!! all. After a resize every entry is cleared, because what is on screen after
+!!! a terminal reflows is not something this can know.
+public Surface begin record
+    field columns as number
+    field rows as number
+    field styling as Theme
+    field published as array of text
+    field opened-at as number
+    field frames as number
+    field interrupt-mode as number
+end record

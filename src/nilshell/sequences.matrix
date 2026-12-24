@@ -1,0 +1,76 @@
+@pragma once
+book nilshell
+
+read nil.std.core
+read nil.std.text.string_utils
+
+!!! Every escape sequence this framework writes, in one file.
+!!!
+!!! Not because they are hard, but because they are the part a reader needs to
+!!! audit. A terminal framework is a program that writes control codes into
+!!! somebody's shell; if those codes are scattered across the drawing code, the
+!!! question "what can this thing do to my terminal" has no answer short of
+!!! reading all of it. Here the answer is this file, and it is short.
+!!!
+!!! Nothing here interprets. Every paragraph builds text, and the surface
+!!! concatenates it. There is no state and no terminal query -- in particular
+!!! nothing here asks the terminal a question and waits for an answer, which is
+!!! the operation that hangs when the far side is not what it claimed to be.
+
+!!! The alternate screen: a second buffer the terminal keeps beside the
+!!! scrollback. A program draws into it and the person's scrollback comes back
+!!! untouched when it leaves. The alternative -- drawing into the scrollback --
+!!! means a full-screen program destroys everything the person had on screen
+!!! and leaves a screenful of its own dead frames behind.
+public enter-alternate-screen returns text begin paragraph
+    give escape plus "[?1049h"
+end paragraph
+
+public leave-alternate-screen returns text begin paragraph
+    give escape plus "[?1049l"
+end paragraph
+
+public hide-cursor returns text begin paragraph
+    give escape plus "[?25l"
+end paragraph
+
+public show-cursor returns text begin paragraph
+    give escape plus "[?25h"
+end paragraph
+
+!!! Clear the whole screen and the current line respectively. A row is cleared
+!!! to its end rather than padded with spaces, so a shorter frame does not
+!!! leave the tail of a longer one behind it.
+public clear-screen returns text begin paragraph
+    give escape plus "[2J"
+end paragraph
+
+public clear-to-line-end returns text begin paragraph
+    give escape plus "[K"
+end paragraph
+
+!!! Move the cursor. Rows and columns are counted from one, as the terminal
+!!! counts them; everything above this counts from zero, as the framework
+!!! counts them, and this is the single place the two meet.
+public move-to receives row-index as number, column-index as number returns text begin paragraph
+    give escape plus "[" plus (formatted "{row-index plus 1}") plus ";" plus (formatted "{column-index plus 1}") plus "H"
+end paragraph
+
+!!! Ask the terminal to report its own window size by moving the cursor far
+!!! past the end and reading back where it actually landed.
+!!!
+!!! Not offered, and the reason is worth recording: it requires writing a query
+!!! and then reading the reply out of the same input stream the person is
+!!! typing into. A terminal that does not answer leaves the program blocked
+!!! forever, and a person who types during the wait has their keystrokes eaten
+!!! by the parser looking for a reply. nil.std.io.terminal measures the window
+!!! with a system call instead, which cannot hang and cannot swallow a key.
+
+!!! Put the terminal back the way it was found, in one piece of text.
+!!!
+!!! Written on the way out and also by the panic path, which is why it is one
+!!! paragraph rather than three calls: a cleanup that is three writes is a
+!!! cleanup that can be interrupted after one.
+public restore-terminal returns text begin paragraph
+    give (escape plus "[0m") plus (show-cursor with nothing) plus (leave-alternate-screen with nothing)
+end paragraph

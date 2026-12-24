@@ -1,0 +1,169 @@
+@pragma once
+book nilshell
+
+read nil.std.core
+read nilshell.types
+read nil.std.core.option
+read nil.std.system.environment
+read nilshell.measure
+
+!!! Roles, and the one place that knows what a role looks like.
+!!!
+!!! Nothing in this framework names a colour. A caller asks for ROLE-WARNING
+!!! and the theme decides what that is, which is the same rule nil-display
+!!! applies to a display list and for the same reason: a program that picks
+!!! #ff8800 has picked it for every terminal, including the one with a light
+!!! background where it is unreadable and the one with sixteen colours where it
+!!! is approximated to orange-ish.
+!!!
+!!! The second reason is narrower and more practical. A terminal's palette is
+!!! the person's: they chose it, their other programs honour it, and a program
+!!! that paints absolute colours over the top looks foreign in their window. A
+!!! role resolves to the palette by default, so the surface belongs to the
+!!! terminal it is in.
+
+!!! Ordinary text. Whatever the person's foreground is.
+public constant ROLE-PLAIN as number is 0
+!!! Present but secondary: labels, units, the parts of a path that are not the
+!!! file. Dimmed rather than coloured.
+public constant ROLE-QUIET as number is 1
+!!! The one thing on the row that matters. Bold, not coloured -- weight reads
+!!! as emphasis on every palette, and a colour does not.
+public constant ROLE-STRONG as number is 2
+!!! This program's own voice: its name, its prompt, the frame around its work.
+public constant ROLE-ACCENT as number is 3
+!!! Something finished and was fine.
+public constant ROLE-SUCCESS as number is 4
+!!! Something needs a person eventually.
+public constant ROLE-WARNING as number is 5
+!!! Something needs a person now, or has already failed.
+public constant ROLE-DANGER as number is 6
+!!! A selected row. Ground and figure exchanged, which is the one emphasis that
+!!! works on a palette nobody told us about.
+public constant ROLE-SELECTED as number is 7
+!!! Structure that should be seen and not read: borders, rules, separators.
+public constant ROLE-EDGE as number is 8
+!!! Text being entered by the person, as distinct from text the program wrote.
+public constant ROLE-INPUT as number is 9
+
+public constant ROLE-COUNT as number is 10
+
+!!! How much colour the terminal has.
+!!!
+!!! Asked once at open and then believed. A terminal does not change its mind
+!!! mid-session, and asking again every frame would make every frame depend on
+!!! the environment.
+public constant COLOUR-NONE as number is 0
+public constant COLOUR-SIXTEEN as number is 1
+public constant COLOUR-FULL as number is 2
+
+!!! The sequence that returns the terminal to its own idea of normal.
+public reset-sequence returns text begin paragraph
+    give escape plus "[0m"
+end paragraph
+
+!!! Whether colour should be used at all.
+!!!
+!!! Three questions, in the order the answers overrule each other. NO_COLOR is
+!!! honoured because it is a request from the person, not a capability of the
+!!! terminal, and a program that overrules it has decided it knows better.
+public detect-colour-depth returns number begin paragraph
+    consider nil.std.system::get_environment_variable with name being "NO_COLOR"
+        when Option.Some holding declined then begin block
+            value stated is nil.std.text::length with s being declined
+            when stated is at least 0 then
+                give COLOUR-NONE
+            end when
+        end block
+        otherwise evaluate 0
+    end consider
+
+    value named is nil.std.system::get_environment_variable with name being "COLORTERM"
+    consider named
+        when Option.Some holding stated then begin block
+            when stated equals "truecolor" or stated equals "24bit" then
+                give COLOUR-FULL
+            end when
+        end block
+        otherwise evaluate 0
+    end consider
+
+    consider nil.std.system::get_environment_variable with name being "TERM"
+        when Option.Some holding kind then begin block
+            when kind equals "dumb" then
+                give COLOUR-NONE
+            end when
+            give COLOUR-SIXTEEN
+        end block
+        otherwise give COLOUR-NONE
+    end consider
+end paragraph
+
+!!! The default theme: the person's palette, used structurally.
+!!!
+!!! Every role here is either a palette index or an attribute. There is not one
+!!! absolute colour in it, which is why it looks right in a terminal nobody
+!!! described to us. A program wanting a particular look builds its own theme
+!!! and owns that decision visibly.
+public default-theme returns Theme begin paragraph
+    value depth is detect-colour-depth with nothing
+    variable enters as array of text is ["", "", "", "", "", "", "", "", "", ""]
+
+    when depth equals COLOUR-NONE then
+        !!! No colour, so emphasis is weight and inversion only. This is not a
+        !!! degraded theme, it is the same design in fewer dimensions: a
+        !!! monochrome terminal still has bold, dim, underline and reverse.
+        set enters at ROLE-PLAIN to ""
+        set enters at ROLE-QUIET to (escape plus "[2m")
+        set enters at ROLE-STRONG to (escape plus "[1m")
+        set enters at ROLE-ACCENT to (escape plus "[1m")
+        set enters at ROLE-SUCCESS to ""
+        set enters at ROLE-WARNING to (escape plus "[1m")
+        set enters at ROLE-DANGER to (escape plus "[1;7m")
+        set enters at ROLE-SELECTED to (escape plus "[7m")
+        set enters at ROLE-EDGE to (escape plus "[2m")
+        set enters at ROLE-INPUT to ""
+        give build nilshell.Theme with
+            name being "monochrome",
+            colour-depth being depth,
+            enters being enters,
+            leaves being (reset-sequence with nothing)
+    end when
+
+    set enters at ROLE-PLAIN to ""
+    set enters at ROLE-QUIET to (escape plus "[2m")
+    set enters at ROLE-STRONG to (escape plus "[1m")
+    set enters at ROLE-ACCENT to (escape plus "[36m")
+    set enters at ROLE-SUCCESS to (escape plus "[32m")
+    set enters at ROLE-WARNING to (escape plus "[33m")
+    set enters at ROLE-DANGER to (escape plus "[31;1m")
+    set enters at ROLE-SELECTED to (escape plus "[7m")
+    set enters at ROLE-EDGE to (escape plus "[2;36m")
+    set enters at ROLE-INPUT to (escape plus "[1m")
+
+    give build nilshell.Theme with
+        name being "palette",
+        colour-depth being depth,
+        enters being enters,
+        leaves being (reset-sequence with nothing)
+end paragraph
+
+!!! A theme with no sequences at all, for a surface writing to something that
+!!! is not a terminal. Not a fallback that happens to work: an explicit answer
+!!! for "the output is a pipe, and escape sequences in a log file are damage".
+public plain-theme returns Theme begin paragraph
+    variable enters as array of text is ["", "", "", "", "", "", "", "", "", ""]
+    give build nilshell.Theme with
+        name being "plain",
+        colour-depth being COLOUR-NONE,
+        enters being enters,
+        leaves being ""
+end paragraph
+
+!!! The sequence that enters a role, or the empty text for a theme without one.
+public role-enter receives styling as Theme, role as number returns text begin paragraph
+    when role is less than 0 or role is at least ROLE-COUNT then
+        give ""
+    end when
+    give styling.enters at role
+end paragraph

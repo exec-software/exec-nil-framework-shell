@@ -1,0 +1,47 @@
+ascii: 5
+two-byte-one-cell: 4
+wide: 6
+emoji: 2
+mixed: 5
+combining: 1
+empty: 0
+truncate-wide: [日]
+truncate-exact: [日本]
+elide: [abcd…]
+elide-fits: [abc]
+pad: [日本    ]
+pad-over: [abc…]
+pad-start: [   9]
+letter: character [a] 1
+accented: character [é] 2
+enter-cr: enter [] 1
+enter-lf: enter [] 1
+tab: tab [] 1
+backspace: backspace [] 1
+interrupt: ctrl-c [] 1
+lone-escape: pending [] 0
+up: up [] 3
+up-application: up [] 3
+page-up: page-up [] 4
+delete: delete [] 4
+ctrl-up: ctrl-up [] 6
+alt-x: alt-x [x] 2
+partial: pending [] 0
+two-keys: character [a] 1
+cycle-start: 0
+cycle-half: 500
+cycle-wrap: 500
+cycle-zero-period: 0
+breathe-start: 0
+breathe-peak: 1000
+breathe-back: 500
+eased-ends: 0 1000
+eased-middle: 500
+eased-clamped: 1000
+between: 50
+spinner: ⠋⠙⠋
+waiting: ◜◝
+wave: [  ▁▂▃▄]
+revealed: [abcd]
+revealed-whole: [abcdefgh]
+caret: [▏ ]
