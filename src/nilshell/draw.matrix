@@ -113,6 +113,13 @@ public panel receives drawn as Frame, row-index as number, column as number,
     evaluate frame-region with drawn being drawn, row-index being row-index, column being column,
         width being width, height being height, role being edge-role
 
+    !!! An empty title is a plain border, not a border with a gap cut in it.
+    !!! A panel whose title is a value that happens to be empty today should
+    !!! look like a panel, not like a panel with a fault.
+    when (nil.std.text::length with s being title) equals 0 then
+        give nothing
+    end when
+
     value room is width minus 6
     when room is at least 3 then
         value shown is nilshell::elide-to with content being title, cells being room
@@ -199,57 +206,15 @@ public place-wrapped receives drawn as Frame, row-index as number, column as num
         give 0
     end when
 
-    value bytes is nil.std.text::length with s being content
-    variable index as number is 0
+    !!! The breaking is `wrap-to`'s, so a caller can ask how many rows text
+    !!! will take without drawing it and get the same answer this draws.
+    value rows is nilshell::wrap-to with content being content, width being width
+    value available is the length of rows
     variable used-rows as number is 0
-
-    repeat while index is less than bytes and used-rows is less than height
-        !!! How much of the remainder fits on this row, measured in cells.
-        variable scan as number is index
-        variable cells-used as number is 0
-        variable last-space as number is 0 minus 1
-
-        repeat while scan is less than bytes
-            value glyph is nilshell::scalar-at with content being content, index being scan
-            when glyph.bytes-used is less than 1 then
-                set scan to bytes
-            end when
-            when glyph.bytes-used is at least 1 and glyph.code-point equals 32 then
-                set last-space to scan
-            end when
-            when glyph.bytes-used is at least 1 and cells-used plus (glyph.cells) is greater than width then
-                set scan to bytes plus 1
-            end when
-            when glyph.bytes-used is at least 1 and scan is less than bytes then
-                set cells-used to cells-used plus (glyph.cells)
-                set scan to scan plus (glyph.bytes-used)
-            end when
-        end repeat
-
-        variable cut as number is when scan is greater than bytes give (bytes minus 1) otherwise give scan end when
-        when scan is greater than bytes and last-space is greater than index then
-            !!! A space to break on, so the row ends at a word.
-            set cut to last-space
-        end when
-        when scan is at most bytes then
-            set cut to scan
-        end when
-
-        value piece is nil.std.text::substring with s being content, start being index, length being (cut minus index)
+    repeat while used-rows is less than height and used-rows is less than available
         evaluate nilshell::place with drawn being drawn, row-index being (row-index plus used-rows),
-            column being column, content being piece, role being role
-
+            column being column, content being (rows at used-rows), role being role
         set used-rows to used-rows plus 1
-        set index to cut
-        !!! Step over the space that was broken on, so it does not open the
-        !!! next row.
-        when index is less than bytes then
-            value following is nilshell::scalar-at with content being content, index being index
-            when following.code-point equals 32 then
-                set index to index plus (following.bytes-used)
-            end when
-        end when
     end repeat
-
     give used-rows
 end paragraph

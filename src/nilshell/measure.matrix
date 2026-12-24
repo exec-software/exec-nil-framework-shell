@@ -305,3 +305,107 @@ public repeated receives glyph as text, count as number returns text begin parag
     end repeat
     give built
 end paragraph
+
+!!! Break text into rows that each fit a width.
+!!!
+!!! The measuring half of wrapping, with no frame involved. A caller that is
+!!! laying out a scrolling region needs to know how many rows text will take
+!!! before it draws any of them, and asking the drawing paragraph means drawing
+!!! it to find out.
+!!!
+!!! Newlines in the content are honoured: a line break the writer put there is
+!!! a break, and wrapping happens within each line rather than across it. Text
+!!! from a model arrives full of them, and flowing a bulleted list into one
+!!! paragraph is the surest way to make an answer unreadable.
+!!!
+!!! A word longer than the width is cut rather than overflowed, because there
+!!! is nowhere else for it to go.
+public wrap-to receives content as text, width as number returns array of text begin paragraph
+    variable rows as array of text is []
+    when width is less than 1 then
+        give rows
+    end when
+
+    value bytes is nil.std.text::length with s being content
+    variable index as number is 0
+
+    repeat while index is at most bytes
+        !!! Where this source line ends: a newline, or the end of the text.
+        variable line-end as number is bytes
+        variable scan-break as number is index
+        repeat while scan-break is less than bytes
+            value here is nil.std.text::byte_at with s being content, index being scan-break
+            when here equals 10 then
+                set line-end to scan-break
+                set scan-break to bytes
+            end when
+            when here does not equal 10 then
+                set scan-break to scan-break plus 1
+            end when
+        end repeat
+
+        !!! Wrap this one source line.
+        variable start-at as number is index
+        variable wrapped-any as boolean is false
+        repeat while start-at is less than line-end
+            variable scan as number is start-at
+            variable cells-used as number is 0
+            variable last-space as number is 0 minus 1
+            variable overflowed as boolean is false
+
+            repeat while scan is less than line-end and overflowed equals false
+                value glyph is scalar-at with content being content, index being scan
+                when glyph.bytes-used is less than 1 then
+                    set overflowed to true
+                end when
+                when glyph.bytes-used is at least 1 then
+                    when glyph.code-point equals 32 then
+                        set last-space to scan
+                    end when
+                    when cells-used plus (glyph.cells) is greater than width then
+                        set overflowed to true
+                    end when
+                    when cells-used plus (glyph.cells) is at most width then
+                        set cells-used to cells-used plus (glyph.cells)
+                        set scan to scan plus (glyph.bytes-used)
+                    end when
+                end when
+            end repeat
+
+            variable cut as number is scan
+            when overflowed and last-space is greater than start-at then
+                set cut to last-space
+            end when
+            when cut is at most start-at then
+                !!! A single glyph wider than the width, or no break to take.
+                set cut to scan
+            end when
+            when cut is at most start-at then
+                set cut to line-end
+            end when
+
+            append (nil.std.text::substring with s being content, start being start-at, length being (cut minus start-at)) to rows
+            set wrapped-any to true
+            set start-at to cut
+
+            !!! Step over the space that was broken on.
+            when start-at is less than line-end then
+                value following is scalar-at with content being content, index being start-at
+                when following.code-point equals 32 then
+                    set start-at to start-at plus (following.bytes-used)
+                end when
+            end when
+        end repeat
+
+        !!! An empty source line is still a row. A blank line between
+        !!! paragraphs is what makes prose readable, and dropping it runs two
+        !!! paragraphs together.
+        when wrapped-any equals false then
+            append "" to rows
+        end when
+
+        set index to line-end plus 1
+    end repeat
+
+    give rows
+end paragraph

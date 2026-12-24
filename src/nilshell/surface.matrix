@@ -117,7 +117,7 @@ public open-surface receives interrupt-mode as number returns Result of Surface,
         published being published,
         opened-at being (nil.std.datetime::monotonic_milliseconds with nothing),
         frames being 0,
-        interrupt-mode being interrupt-mode)
+        interrupt-mode being interrupt-mode, typed-ahead being "")
 end paragraph
 
 !!! Give the terminal back, exactly reversing open-screen.
@@ -373,35 +373,56 @@ end paragraph
 !!! `Option.None` means nothing was typed within the budget, which is the
 !!! normal answer in a frame loop and not a failure.
 public next-key receives screen as Surface, budget-ms as number returns Result of Option of Key, text begin paragraph
-    variable buffer as text is ""
+    !!! Anything left from the last read comes first. Only when there is
+    !!! nothing left does this wait on the terminal, so a burst of keys is
+    !!! delivered one per call with no further reads and nothing dropped.
+    when (nil.std.text::length with s being (screen.typed-ahead)) equals 0 then
+        consider nil.std.io::read_available with timeout_ms being budget-ms
+            when Result.Error holding why then give Result.Error holding why
+            when Result.Ok holding typed then set screen.typed-ahead to typed
+            otherwise give Result.Error holding "nilshell: the terminal gave no answer"
+        end consider
+    end when
 
-    consider nil.std.io::read_available with timeout_ms being budget-ms
-        when Result.Error holding why then give Result.Error holding why
-        when Result.Ok holding typed then set buffer to typed
-        otherwise give Result.Error holding "nilshell: the terminal gave no answer"
-    end consider
-
-    value have is nil.std.text::length with s being buffer
+    value have is nil.std.text::length with s being (screen.typed-ahead)
     when have equals 0 then
         give Result.Ok holding Option.None
     end when
 
-    variable pressed is nilshell::decode-key with buffer being buffer, index being 0
+    variable pressed is nilshell::decode-key with buffer being (screen.typed-ahead), index being 0
     when pressed.name equals nilshell::KEY-PENDING then
         !!! Unfinished. One short wait for the rest of it.
         consider nil.std.io::read_available with timeout_ms being 30
-            when Result.Ok holding rest then set buffer to buffer plus rest
+            when Result.Ok holding rest then set screen.typed-ahead to (screen.typed-ahead) plus rest
             otherwise evaluate 0
         end consider
-        set pressed to nilshell::decode-key with buffer being buffer, index being 0
+        set pressed to nilshell::decode-key with buffer being (screen.typed-ahead), index being 0
         when pressed.name equals nilshell::KEY-PENDING then
-            !!! Still unfinished, so the Escape was a key and whatever follows
-            !!! it is a key too. Reported as Escape; the remaining bytes are
-            !!! dropped, which loses at most the tail of a sequence a terminal
-            !!! sent in pieces slower than a person types.
+            !!! Still unfinished, so the Escape was a key in its own right and
+            !!! whatever follows it is another key. The Escape is reported and
+            !!! its byte consumed; the rest stays for the next call.
+            set screen.typed-ahead to (nil.std.text::substring with s being (screen.typed-ahead),
+                start being 1, length being ((nil.std.text::length with s being (screen.typed-ahead)) minus 1))
             give Result.Ok holding (Option.Some holding
                 (build nilshell.Key with name being "escape", glyph being "", used being 1))
         end when
+    end when
+
+    !!! Take the bytes this key used and keep the rest.
+    variable eaten as number is pressed.used
+    when eaten is less than 1 then
+        !!! A key that reports using nothing would spin forever on the same
+        !!! byte. Step over one so the surface cannot wedge on a byte it does
+        !!! not understand.
+        set eaten to 1
+    end when
+    value remaining is (nil.std.text::length with s being (screen.typed-ahead)) minus eaten
+    when remaining is greater than 0 then
+        set screen.typed-ahead to (nil.std.text::substring with s being (screen.typed-ahead),
+            start being eaten, length being remaining)
+    end when
+    when remaining is at most 0 then
+        set screen.typed-ahead to ""
     end when
 
     give Result.Ok holding (Option.Some holding pressed)

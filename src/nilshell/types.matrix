@@ -89,4 +89,11 @@ public Surface begin record
     field opened-at as number
     field frames as number
     field interrupt-mode as number
+    !!! Bytes that arrived but have not been decoded into keys yet.
+    !!!
+    !!! A read brings back everything the terminal has, which is routinely more
+    !!! than one key: a paste is hundreds, and anyone typing faster than the
+    !!! frame budget sends several. Without somewhere to keep the remainder,
+    !!! every key after the first in a burst is lost.
+    field typed-ahead as text
 end record

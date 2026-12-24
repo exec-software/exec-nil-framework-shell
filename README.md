@@ -8,7 +8,7 @@ SPDX-License-Identifier: MIT
 Animated surfaces in a terminal, for [Matrix and the NIL
 Framework](https://github.com/exec-software/exec-nil-framework). Written in Matrix. No native code.
 
-[Design](docs/design/SHELL-0001-the-surface.md) · [API](docs/api.md) ·
+[Design](docs/design/SHELL-0001-the-surface.md) · [What the first consumer found](docs/design/SHELL-0002-what-the-first-consumer-found.md) · [API](docs/api.md) ·
 [Platform support](docs/platform-support.md) · [Contributing](CONTRIBUTING.md) ·
 [Security](SECURITY.md)
 
