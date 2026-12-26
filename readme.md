@@ -10,6 +10,8 @@ Describe the whole screen from your application's state and the current time.
 nil-shell measures the terminal on each frame and writes only the rows that
 changed. A resize triggers a full redraw.
 
+[Support Execute Software on Ko-fi](https://ko-fi.com/execsoftware)
+
 The [interactive demo](examples/demo.matrix) combines a spinner, an animated
 progress bar, a wrapping panel, and keyboard input. Here is a frame from a
 64-column terminal.
@@ -92,4 +94,4 @@ python3 tests/run_tests.py --compiler "$NIL_SDK/nilcompiler" \
   --nilstd "$NIL_SDK/nilstd"
 ```
 
-[Surface design](docs/design/SHELL-0001-the-surface.md) · [Integration notes](docs/design/SHELL-0002-what-the-first-consumer-found.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
+[Surface design](docs/design/SHELL-0001-the-surface.md) · [Integration notes](docs/design/SHELL-0002-what-the-first-consumer-found.md) · [Contributing](CONTRIBUTING.md) · [Contributors](contributors.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
