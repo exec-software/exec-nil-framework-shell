@@ -23,7 +23,7 @@ those two things, and almost every program that tries ends up with the same four
    happening.
 
 None of those are hard problems. All four are inevitable when every program solves them again.
-`nil.std.io.terminal` ([NIL-0038](https://github.com/exec-software/exec-nil-framework/blob/master/docs/design/NIL-0038-the-terminal-below-the-console.md))
+`nil.std.io.terminal` ([NIL-0038](https://github.com/exec-software/exec-nil-framework/blob/68c2b8e64e30364f0b854eb218a0953d0ed1592b/docs/design/NIL-0038-the-terminal-below-the-console.md))
 removed the part that needs a kernel; this removes the part that does not.
 
 ## The model

@@ -12,7 +12,7 @@ in code" is not "present in the running system".
 | Windows | **Refused, and the refusal says so.** `open-surface` answers with an error naming the limit. |
 
 Windows is not a gap in this repository. `nil.std.io.terminal` has no Windows implementation
-([NIL-0038](https://github.com/exec-software/exec-nil-framework/blob/master/docs/design/NIL-0038-the-terminal-below-the-console.md)),
+([NIL-0038](https://github.com/exec-software/exec-nil-framework/blob/68c2b8e64e30364f0b854eb218a0953d0ed1592b/docs/design/NIL-0038-the-terminal-below-the-console.md)),
 so there is no raw mode and no window measurement to build on. The console API can do all of it;
 when it is implemented upstream this framework should work unchanged, because nothing here touches
 a system call.
