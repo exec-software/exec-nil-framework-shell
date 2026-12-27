@@ -54,7 +54,7 @@ READ_DEADLINE_SECONDS = 20
 
 def compile_fixture(compiler: str, nilstd: str, fixture: Path, into: Path) -> Path:
     program = into / fixture.stem
-    command = [compiler, "-I", nilstd, "-o", str(program)]
+    command = [compiler, "-I", nilstd, "-I", str(ROOT / "src"), "-o", str(program)]
     command += [str(page) for page in PAGES]
     command.append(str(fixture))
     completed = subprocess.run(command, capture_output=True, text=True, timeout=600)
@@ -189,9 +189,12 @@ def compare(observed: str, expected_path: Path, what: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--compiler", required=True)
-    parser.add_argument("--nilstd", required=True)
+    sdk = os.environ.get("NIL_SDK")
+    parser.add_argument("--compiler", default=str(Path(sdk) / "nilcompiler") if sdk else None)
+    parser.add_argument("--nilstd", default=str(Path(sdk) / "nilstd") if sdk else None)
     arguments = parser.parse_args()
+    if not arguments.compiler or not arguments.nilstd:
+        parser.error("set NIL_SDK or pass --compiler and --nilstd")
 
     if os.name != "posix":
         print("nil-shell: not POSIX, and nil.std.io.terminal refuses there by design")

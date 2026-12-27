@@ -1,0 +1,22 @@
+nildata 1
+object
+  schema is "djinn.project.v1"
+  name is "nilf-shell"
+  version is "v0.0.1"
+  build is an object
+    driver is "project"
+    versionFile is "VERSION"
+    licenseFile is "LICENSE"
+    packageFiles is an array
+      item is "framework-revision.txt"
+      item is "src"
+      item is "examples"
+      item is "tests"
+    end array
+    test is an array
+      item is "python3"
+      item is "-B"
+      item is "tests/run_tests.py"
+    end array
+  end object
+end object
