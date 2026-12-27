@@ -9,3 +9,6 @@ demo
 
 # Crash dumps from the NIL toolchain.
 *.nycrash
+
+# Local Djinn packages and build outputs
+/.execute/djinn-void/

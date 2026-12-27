@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 
 # nil-shell
 
-Build animated terminal interfaces in [Matrix](https://github.com/exec-software/exec-nil-framework).
+Build animated terminal interfaces in [Matrix](https://github.com/exec-software/exec-nilf).
 Describe the whole screen from your application's state and the current time.
 nil-shell measures the terminal on each frame and writes only the rows that
 changed. A resize triggers a full redraw.
@@ -40,10 +40,10 @@ progress bar, a wrapping panel, and keyboard input. Here is a frame from a
 ## Run the demo
 
 Use an interactive Linux terminal and an interpreter-backed NIL build with
-[`nil.std.io.terminal`](https://github.com/exec-software/exec-nil-framework/blob/68c2b8e64e30364f0b854eb218a0953d0ed1592b/docs/standard-library/terminal.md).
+[`nil.std.io.terminal`](https://github.com/exec-software/exec-nilf/blob/68c2b8e64e30364f0b854eb218a0953d0ed1592b/docs/standard-library/terminal.md).
 The revision in [framework-revision.txt](framework-revision.txt) predates
 this API. For a compatible source tree, follow the
-[SDK build guide at revision `68c2b8e`](https://github.com/exec-software/exec-nil-framework/blob/68c2b8e64e30364f0b854eb218a0953d0ed1592b/docs/getting-started/index.md).
+[SDK build guide at revision `68c2b8e`](https://github.com/exec-software/exec-nilf/blob/68c2b8e64e30364f0b854eb218a0953d0ed1592b/docs/getting-started/index.md).
 
 Set `NIL_SDK` to the directory containing `nilcompiler` and `nilstd/`.
 From the root of this repository, compile the library pages with the demo.
@@ -95,3 +95,7 @@ python3 tests/run_tests.py --compiler "$NIL_SDK/nilcompiler" \
 ```
 
 [Surface design](docs/design/SHELL-0001-the-surface.md) · [Integration notes](docs/design/SHELL-0002-what-the-first-consumer-found.md) · [Contributing](CONTRIBUTING.md) · [Contributors](contributors.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
+
+## Source package
+
+[Package NIL Shell with Djinn](docs/djinn.md).
